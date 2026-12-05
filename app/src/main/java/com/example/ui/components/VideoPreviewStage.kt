@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +35,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,11 +48,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
@@ -61,8 +69,8 @@ import com.example.model.CaptionStyle
 import com.example.model.ColorGradeSettings
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.NeonViolet
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.StudioAmber
+import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.toComposeFontFamily
 import com.example.viewmodel.SeekCommand
 import kotlinx.coroutines.delay
@@ -70,7 +78,7 @@ import kotlin.math.abs
 
 /**
  * Glitch-free video preview stage using TextureView + ExoPlayer (eliminates SurfaceView
- * z-ordering flicker, rounded-corner clipping tears, and seek feedback loops).
+ * z-ordering flicker, rounded-corner clipping tears, aspect-ratio overflow, and seek feedback loops).
  */
 @Composable
 fun VideoPreviewStage(
@@ -87,26 +95,35 @@ fun VideoPreviewStage(
     onPlayheadUpdated: (Long) -> Unit,
     onPlaybackEnded: () -> Unit,
     onTogglePlay: () -> Unit,
+    onPauseForLifecycle: () -> Unit = {},
     stageHeight: Dp = 220.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnPlayheadUpdated by rememberUpdatedState(onPlayheadUpdated)
+    val currentOnPlaybackEnded by rememberUpdatedState(onPlaybackEnded)
+    val currentOnPauseForLifecycle by rememberUpdatedState(onPauseForLifecycle)
+
     var videoWidth by remember(videoUri) { mutableIntStateOf(0) }
     var videoHeight by remember(videoUri) { mutableIntStateOf(0) }
+    var playbackError by remember(videoUri) { mutableStateOf<String?>(null) }
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(videoUri))
-            repeatMode = Player.REPEAT_MODE_ONE
+            repeatMode = Player.REPEAT_MODE_OFF
             prepare()
         }
     }
 
-    DisposableEffect(exoPlayer) {
+    DisposableEffect(exoPlayer, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
-                    onPlaybackEnded()
+                if (playbackState == Player.STATE_READY) {
+                    playbackError = null
+                } else if (playbackState == Player.STATE_ENDED) {
+                    currentOnPlaybackEnded()
                 }
             }
 
@@ -116,9 +133,23 @@ fun VideoPreviewStage(
                     videoHeight = videoSize.height
                 }
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                playbackError = error.localizedMessage
+                    ?: "Playback error (${error.errorCodeName}). Try re-importing the clip."
+                currentOnPauseForLifecycle()
+            }
+        }
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.playWhenReady = false
+                currentOnPauseForLifecycle()
+            }
         }
         exoPlayer.addListener(listener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             exoPlayer.removeListener(listener)
             exoPlayer.clearVideoSurface()
             exoPlayer.release()
@@ -126,22 +157,25 @@ fun VideoPreviewStage(
     }
 
     // Sync play/pause & dialogue volume cleanly
-    LaunchedEffect(isPlaying, dialogueVolume) {
+    LaunchedEffect(isPlaying, dialogueVolume, exoPlayer) {
         exoPlayer.volume = dialogueVolume.coerceIn(0f, 1f)
+        if (isPlaying && exoPlayer.playbackState == Player.STATE_ENDED) {
+            exoPlayer.seekTo(0L)
+        }
         exoPlayer.playWhenReady = isPlaying
     }
 
     // Only seek ExoPlayer on explicit user scrub / jump commands — never during poll loop!
-    LaunchedEffect(seekCommand?.nonce) {
+    LaunchedEffect(seekCommand?.nonce, exoPlayer) {
         seekCommand?.let { cmd ->
-            exoPlayer.seekTo(cmd.positionMs)
+            exoPlayer.seekTo(cmd.positionMs.coerceAtLeast(0L))
         }
     }
 
     // Smooth 30fps playhead emission during playback without triggering seek loops
     LaunchedEffect(isPlaying, exoPlayer) {
         while (isPlaying) {
-            onPlayheadUpdated(exoPlayer.currentPosition.coerceAtLeast(0L))
+            currentOnPlayheadUpdated(exoPlayer.currentPosition.coerceAtLeast(0L))
             delay(33L)
         }
     }
@@ -159,21 +193,22 @@ fun VideoPreviewStage(
             .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center
     ) {
+        // Compute exact fitted width & height inside the available stage bounds so 9:16, 16:9, and 1:1 never clip
         val targetRatio = aspectRatio.ratio
-        val frameModifier = if (targetRatio < 1f) {
-            Modifier
-                .fillMaxHeight()
-                .aspectRatio(targetRatio)
+        val stageW = maxWidth
+        val stageH = maxHeight
+        val stageRatio = if (stageH.value > 0f) stageW.value / stageH.value else targetRatio
+        val (fitW, fitH) = if (targetRatio > stageRatio) {
+            stageW to (stageW / targetRatio)
         } else {
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(targetRatio, matchHeightConstraintsFirst = true)
+            (stageH * targetRatio) to stageH
         }
 
         Box(
-            modifier = frameModifier
+            modifier = Modifier
+                .size(width = fitW, height = fitH)
                 .clip(RoundedCornerShape(12.dp))
-                .background(ObsidianBlack)
+                .background(Color(0xFF05060A))
                 .clickable(onClick = onTogglePlay),
             contentAlignment = Alignment.Center
         ) {
@@ -194,11 +229,12 @@ fun VideoPreviewStage(
                     }
                 },
                 update = { textureView ->
-                    applyCenterCropMatrix(
-                        textureView = textureView,
-                        videoWidth = videoWidth,
-                        videoHeight = videoHeight
-                    )
+                    val w = if (videoWidth > 0) videoWidth else exoPlayer.videoSize.width
+                    val h = if (videoHeight > 0) videoHeight else exoPlayer.videoSize.height
+                    applyCenterCropMatrix(textureView, w, h)
+                    textureView.post {
+                        applyCenterCropMatrix(textureView, w, h)
+                    }
                 },
                 onRelease = { textureView ->
                     exoPlayer.clearVideoTextureView(textureView)
@@ -221,8 +257,35 @@ fun VideoPreviewStage(
                 )
             }
 
-            // Center translucent Play indicator when paused
-            if (!isPlaying) {
+            // Playback error overlay if codec/URI cannot be decoded
+            if (playbackError != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xCC05060A))
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = "Playback error",
+                            tint = StudioCrimson,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Text(
+                            text = playbackError ?: "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else if (!isPlaying) {
+                // Center translucent Play indicator when paused
                 Box(
                     modifier = Modifier
                         .size(48.dp)

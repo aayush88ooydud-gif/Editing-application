@@ -41,6 +41,8 @@ import com.example.model.RecentProjectRecord
 import com.example.model.SoundCategory
 import com.example.model.SoundEffectAsset
 import com.example.model.VideoMetadata
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,7 +83,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
 
     private val aiRepository: AiVideoAnalysisRepository = PlaceholderAiVideoAnalysisRepository()
     private val projectStore = ProjectStore(application)
-    val soundEngine = ProceduralSoundEngine()
+    val soundEngine = ProceduralSoundEngine(application)
     val syncedAudioController = SyncedAudioPreviewController(soundEngine)
     val exportEngine = VideoExportEngine(application, soundEngine)
 
@@ -104,12 +106,27 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     private val undoStack = ArrayDeque<EditorSnapshot>()
     private val redoStack = ArrayDeque<EditorSnapshot>()
     private val maxHistory = 30
+    private var analysisJob: Job? = null
+    private var lastContinuousKey: String? = null
+    private var lastContinuousTimestampMs: Long = 0L
 
     val aiStatusNotice: String get() = aiRepository.statusNotice
     val isCloudAiConnected: Boolean get() = aiRepository.isCloudAiConnected
 
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun reportError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    fun pauseForLifecycle() {
+        soundEngine.stopPreview()
+        syncedAudioController.stopBgm()
+        if (_uiState.value.isPlaying) {
+            _uiState.update { it.copy(isPlaying = false) }
+        }
     }
 
     fun dismissAiNotice() {
@@ -135,6 +152,11 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     fun navigateBack() {
         soundEngine.stopPreview()
         syncedAudioController.stopBgm()
+        val current = _uiState.value.currentScreen
+        if (current == AppScreen.ANALYZING) {
+            analysisJob?.cancel()
+            analysisJob = null
+        }
         _uiState.update { state ->
             when (state.currentScreen) {
                 AppScreen.SOUND_LIBRARY -> state.copy(currentScreen = state.previousScreen)
@@ -144,6 +166,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                 }
                 AppScreen.STUDIO, AppScreen.ANALYZING -> state.copy(
                     currentScreen = AppScreen.HOME,
+                    analysisProgress = null,
                     isPlaying = false
                 )
                 AppScreen.HOME -> state
@@ -217,7 +240,8 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
             )
         }
 
-        viewModelScope.launch {
+        analysisJob?.cancel()
+        analysisJob = viewModelScope.launch {
             try {
                 val metadata = VideoInspector.inspectVideo(
                     context = getApplication(),
@@ -288,6 +312,16 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                         isPlaying = false
                     )
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: SecurityException) {
+                _uiState.update {
+                    it.copy(
+                        currentScreen = AppScreen.HOME,
+                        analysisProgress = null,
+                        errorMessage = "Permission for that video expired. Please re-select it using Upload Video."
+                    )
+                }
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -318,6 +352,17 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
 
     fun togglePlayPause() {
         setPlaying(!_uiState.value.isPlaying)
+    }
+
+    fun onPlaybackEnded() {
+        val state = _uiState.value
+        val trimStart = state.editor.clips.minOfOrNull { it.startMs } ?: 0L
+        syncedAudioController.onSeekOrReset()
+        _playheadMs.value = trimStart
+        _seekCommand.value = SeekCommand(trimStart, ++seekNonce)
+        if (!state.isPlaying) {
+            syncedAudioController.stopBgm()
+        }
     }
 
     fun updatePlayhead(positionMs: Long, fromScrub: Boolean = false) {
@@ -364,12 +409,41 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     // --- Undo / Redo History Engine ---
 
     private fun applyEditorChange(transform: (EditorSnapshot) -> EditorSnapshot) {
+        lastContinuousKey = null
         val current = _uiState.value.editor
         val next = transform(current)
         if (next == current) return
         undoStack.addLast(current)
         while (undoStack.size > maxHistory) undoStack.removeFirst()
         redoStack.clear()
+        _uiState.update {
+            it.copy(
+                editor = next,
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = false
+            )
+        }
+    }
+
+    /**
+     * Coalesces rapid continuous slider updates (volume, ducking, color, font size) into a single
+     * Undo checkpoint so dragging sliders stays smooth and preserves meaningful Undo history.
+     */
+    private fun applyContinuousEditorChange(
+        key: String,
+        transform: (EditorSnapshot) -> EditorSnapshot
+    ) {
+        val current = _uiState.value.editor
+        val next = transform(current)
+        if (next == current) return
+        val now = System.currentTimeMillis()
+        if (lastContinuousKey != key || now - lastContinuousTimestampMs > 550L) {
+            undoStack.addLast(current)
+            while (undoStack.size > maxHistory) undoStack.removeFirst()
+            redoStack.clear()
+            lastContinuousKey = key
+        }
+        lastContinuousTimestampMs = now
         _uiState.update {
             it.copy(
                 editor = next,
@@ -457,7 +531,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateCaptionStyle(transform: (CaptionStyle) -> CaptionStyle) {
-        applyEditorChange { it.copy(captionStyle = transform(it.captionStyle)) }
+        applyContinuousEditorChange("caption_style") { it.copy(captionStyle = transform(it.captionStyle)) }
     }
 
     fun applyCaptionPreset(preset: CaptionStyle) {
@@ -651,7 +725,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updatePlacedSfxVolume(placedId: String, volume: Float) {
-        applyEditorChange { snap ->
+        applyContinuousEditorChange("sfx_vol_$placedId") { snap ->
             snap.copy(
                 placedSfx = snap.placedSfx.map {
                     if (it.id == placedId) it.copy(volume = volume.coerceIn(0f, 1f)) else it
@@ -691,21 +765,21 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setDuckingStrength(strength: Float) {
-        applyEditorChange { snap ->
+        applyContinuousEditorChange("duck_strength") { snap ->
             snap.copy(musicPlacement = snap.musicPlacement.copy(duckingStrength = strength.coerceIn(0f, 1f)))
         }
     }
 
     fun setDialogueVolume(volume: Float) {
-        applyEditorChange { it.copy(dialogueVolume = volume.coerceIn(0f, 1f)) }
+        applyContinuousEditorChange("dialogue_vol") { it.copy(dialogueVolume = volume.coerceIn(0f, 1f)) }
     }
 
     fun setSfxMasterVolume(volume: Float) {
-        applyEditorChange { it.copy(sfxMasterVolume = volume.coerceIn(0f, 1f)) }
+        applyContinuousEditorChange("sfx_master_vol") { it.copy(sfxMasterVolume = volume.coerceIn(0f, 1f)) }
     }
 
     fun setMusicMasterVolume(volume: Float) {
-        applyEditorChange { it.copy(musicMasterVolume = volume.coerceIn(0f, 1f)) }
+        applyContinuousEditorChange("music_master_vol") { it.copy(musicMasterVolume = volume.coerceIn(0f, 1f)) }
     }
 
     // --- Color Grading ---
@@ -727,7 +801,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateColorGrade(transform: (ColorGradeSettings) -> ColorGradeSettings) {
-        applyEditorChange { snap -> snap.copy(colorGrade = transform(snap.colorGrade)) }
+        applyContinuousEditorChange("color_grade") { snap -> snap.copy(colorGrade = transform(snap.colorGrade)) }
     }
 
     // --- Export Configuration & Execution ---

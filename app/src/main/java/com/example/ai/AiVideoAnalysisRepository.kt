@@ -13,11 +13,9 @@ import com.example.model.MusicPlacement
 import com.example.model.PlacedSoundEffect
 import com.example.model.SceneEmotion
 import com.example.model.SceneSegment
-import com.example.model.SoundCategory
 import com.example.model.VideoMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 
 /**
  * Single AI boundary for ClipGen AI Pro.
@@ -105,7 +103,7 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
                 fraction = 0.86f
             )
         )
-        val musicPlacement = selectAdaptiveMusic(dominantEmotion, scenes)
+        val musicPlacement = selectAdaptiveMusic(dominantEmotion, scenes, metadata)
 
         onProgress(
             AnalysisProgress(
@@ -218,62 +216,11 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
         scenes: List<SceneSegment>,
         captions: List<CaptionSegment>
     ): List<PlacedSoundEffect> = withContext(Dispatchers.Default) {
-        val duration = metadata.durationMs.coerceAtLeast(1500L)
-        val usedAssetIds = mutableSetOf<String>()
-        val placements = mutableListOf<PlacedSoundEffect>()
-
-        // Rule: Never overcrowd timeline; target 1 SFX every ~3.5-5 seconds, max 5 SFX
-        val targetCount = (duration / 4200L).toInt().coerceIn(2, 5)
-        val candidateScenes = scenes.take(targetCount)
-
-        candidateScenes.forEachIndexed { idx, scene ->
-            // Prefer scene boundaries or silence dips to avoid stepping on spoken dialogue
-            val rawTime = if (idx == 0) {
-                (scene.startMs + 220L).coerceAtMost(duration - 500L)
-            } else {
-                scene.startMs.coerceIn(300L, (duration - 650L).coerceAtLeast(300L))
-            }
-            val bestTime = nudgeTowardDialogueGap(rawTime, metadata, duration)
-
-            val category = when {
-                idx > 0 && idx % 2 == 1 -> SoundCategory.TRANSITIONS
-                else -> mapEmotionToCategory(scene.emotion)
-            }
-
-            // Pick a non-repetitive SFX from the selected category
-            val asset = SoundCatalog.soundEffects
-                .filter { it.category == category && it.id !in usedAssetIds }
-                .firstOrNull()
-                ?: SoundCatalog.soundEffects.first { it.id !in usedAssetIds }
-
-            usedAssetIds.add(asset.id)
-
-            val overlapsSpeech = isSpeechActiveAt(bestTime, metadata)
-            // Keep minimum 1.8s separation so sounds never clash
-            val tooClose = placements.any { abs(it.timestampMs - bestTime) < 1800L }
-            if (!tooClose) {
-                placements.add(
-                    PlacedSoundEffect(
-                        assetId = asset.id,
-                        assetName = asset.name,
-                        category = asset.category,
-                        timestampMs = bestTime,
-                        durationMs = asset.durationMs,
-                        volume = if (overlapsSpeech) 0.48f else 0.78f,
-                        fadeInMs = 45L,
-                        fadeOutMs = 140L,
-                        duckedForDialogue = overlapsSpeech,
-                        placementReason = if (overlapsSpeech) {
-                            "${scene.emotion.label} accent (auto-ducked for speech)"
-                        } else {
-                            "${scene.emotion.label} beat in dialogue gap"
-                        }
-                    )
-                )
-            }
-        }
-
-        placements.sortedBy { it.timestampMs }
+        SituationSfxMatcher.placeSituationalSfx(
+            metadata = metadata,
+            scenes = scenes,
+            captions = captions
+        )
     }
 
     private fun buildWaveformDrivenScenes(metadata: VideoMetadata): List<SceneSegment> {
@@ -330,32 +277,34 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
         }
     }
 
-    private fun mapEmotionToCategory(emotion: SceneEmotion): SoundCategory = when (emotion) {
-        SceneEmotion.FUNNY -> SoundCategory.FUNNY
-        SceneEmotion.SUSPENSE -> SoundCategory.SUSPENSE
-        SceneEmotion.SCARY_TENSION -> SoundCategory.SCARY_TENSION
-        SceneEmotion.SAD_EMOTIONAL -> SoundCategory.SAD_EMOTIONAL
-        SceneEmotion.ACTION_EXCITEMENT -> SoundCategory.ACTION_GAMING
-        SceneEmotion.DRAMATIC -> SoundCategory.TRANSITIONS
-        SceneEmotion.NEUTRAL -> SoundCategory.TRANSITIONS
-    }
-
     private fun selectAdaptiveMusic(
         emotion: SceneEmotion,
-        scenes: List<SceneSegment>
+        scenes: List<SceneSegment>,
+        metadata: VideoMetadata
     ): MusicPlacement {
+        val speechRatio = if (metadata.speechActivity.isNotEmpty()) {
+            metadata.speechActivity.count { it }.toFloat() / metadata.speechActivity.size.toFloat()
+        } else 0f
         val mood = when (emotion) {
-            SceneEmotion.FUNNY, SceneEmotion.ACTION_EXCITEMENT -> MusicMood.UPBEAT_REELS
+            SceneEmotion.FUNNY -> MusicMood.COMEDY_QUIRKY
+            SceneEmotion.ACTION_EXCITEMENT -> MusicMood.UPBEAT_REELS
             SceneEmotion.DRAMATIC -> MusicMood.CINEMATIC_EPIC
             SceneEmotion.SAD_EMOTIONAL -> MusicMood.EMOTIONAL_PIANO
             SceneEmotion.SUSPENSE, SceneEmotion.SCARY_TENSION -> MusicMood.DARK_SUSPENSE
             SceneEmotion.NEUTRAL -> MusicMood.LOFI_CHILL
         }
-        val track = SoundCatalog.musicTracks.firstOrNull { it.mood == mood } ?: SoundCatalog.musicTracks.first()
+        // Prefer the real studio Podcast & Talk BGM track when speech dominates or neutral talk video
+        val track = if (speechRatio >= 0.45f || emotion == SceneEmotion.NEUTRAL) {
+            SoundCatalog.findMusicById("bgm_podcast_talk_real")
+                ?: SoundCatalog.musicTracks.firstOrNull { it.mood == mood }
+                ?: SoundCatalog.musicTracks.first()
+        } else {
+            SoundCatalog.musicTracks.firstOrNull { it.mood == mood } ?: SoundCatalog.musicTracks.first()
+        }
         val swells = scenes.filter { it.isBestMoment || it.emotion == SceneEmotion.DRAMATIC }.map { it.startMs }
         return MusicPlacement(
             trackId = track.id,
-            volume = 0.42f,
+            volume = if (track.isRealAudio) 0.36f else 0.42f,
             autoDucking = true,
             duckingStrength = 0.68f,
             fadeInMs = 550L,
@@ -381,31 +330,6 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
             preserveSkinTones = preset.preserveSkinTones,
             enabled = true
         )
-    }
-
-    private fun nudgeTowardDialogueGap(targetMs: Long, metadata: VideoMetadata, durationMs: Long): Long {
-        if (metadata.speechActivity.isEmpty() || durationMs <= 0L) return targetMs
-        val searchRadiusMs = 700L
-        val step = 120L
-        var best = targetMs
-        var offset = 0L
-        while (offset <= searchRadiusMs) {
-            val plus = (targetMs + offset).coerceIn(150L, (durationMs - 500L).coerceAtLeast(150L))
-            if (!isSpeechActiveAt(plus, metadata)) return plus
-            val minus = (targetMs - offset).coerceIn(150L, (durationMs - 500L).coerceAtLeast(150L))
-            if (!isSpeechActiveAt(minus, metadata)) return minus
-            offset += step
-        }
-        return best
-    }
-
-    private fun isSpeechActiveAt(timeMs: Long, metadata: VideoMetadata): Boolean {
-        val mask = metadata.speechActivity
-        if (mask.isEmpty() || metadata.durationMs <= 0L) return false
-        val idx = ((timeMs.toFloat() / metadata.durationMs.toFloat()) * mask.size)
-            .toInt()
-            .coerceIn(0, mask.lastIndex)
-        return mask[idx]
     }
 
     private fun formatSec(ms: Long): String {

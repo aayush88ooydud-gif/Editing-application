@@ -67,6 +67,7 @@ private fun ClipGenApp(
                 onOpenSoundLibrary = viewModel::openSoundLibrary,
                 onDeleteRecent = viewModel::deleteRecentProject,
                 onDismissError = viewModel::clearError,
+                onReportError = viewModel::reportError,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -92,6 +93,8 @@ private fun ClipGenApp(
                     onDismissAiNotice = viewModel::dismissAiNotice,
                     onTogglePlay = viewModel::togglePlayPause,
                     onSetPlaying = viewModel::setPlaying,
+                    onPlaybackEnded = viewModel::onPlaybackEnded,
+                    onPauseForLifecycle = viewModel::pauseForLifecycle,
                     onSeekMs = viewModel::updatePlayhead,
                     onToggleBeforeAfter = viewModel::toggleBeforeAfterColor,
                     onAspectRatioChange = viewModel::setAspectRatio,

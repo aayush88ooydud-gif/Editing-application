@@ -107,12 +107,13 @@ data class CaptionStyle(
 )
 
 enum class SoundCategory(val displayName: String, val accentHex: Long) {
-    FUNNY("Funny", 0xFFF59E0B),
+    FUNNY("Funny & Meme", 0xFFF59E0B),
     SUSPENSE("Suspense", 0xFF8B5CF6),
     SCARY_TENSION("Scary & Tension", 0xFFEF4444),
-    SAD_EMOTIONAL("Sad & Emotional", 0xFF38BDF8),
+    SAD_EMOTIONAL("Sad & Emotional", 0xFF0284C7),
     ACTION_GAMING("Action & Gaming", 0xFF10B981),
-    TRANSITIONS("Transitions", 0xFFEC4899)
+    TRANSITIONS("Transitions", 0xFFEC4899),
+    SOCIAL_UI("Alerts & Social", 0xFF0EA5E9)
 }
 
 data class SoundEffectAsset(
@@ -122,8 +123,12 @@ data class SoundEffectAsset(
     val moodTag: String,
     val durationMs: Long,
     val description: String,
-    val licenseLabel: String = "Original Synthesized • Royalty-Free"
-)
+    val licenseLabel: String = "Original Synthesized • Royalty-Free",
+    val assetPath: String? = null,
+    val situationTags: List<String> = emptyList()
+) {
+    val isRealAudio: Boolean get() = !assetPath.isNullOrBlank()
+}
 
 data class PlacedSoundEffect(
     val id: String = UUID.randomUUID().toString(),
@@ -140,12 +145,18 @@ data class PlacedSoundEffect(
 )
 
 enum class MusicMood(val label: String, val accentHex: Long) {
-    UPBEAT_REELS("Upbeat Reels", 0xFF22D3EE),
-    CINEMATIC_EPIC("Cinematic Epic", 0xFF8B5CF6),
-    EMOTIONAL_PIANO("Emotional Piano", 0xFF60A5FA),
-    DARK_SUSPENSE("Dark Suspense", 0xFFF43F5E),
-    LOFI_CHILL("Midnight Lo-Fi", 0xFFA78BFA),
-    GAMING_HYPE("Gaming Hype", 0xFF10B981)
+    UPBEAT_REELS("Upbeat Reels", 0xFF0284C7),
+    CINEMATIC_EPIC("Cinematic Epic", 0xFF7C3AED),
+    EMOTIONAL_PIANO("Emotional Piano", 0xFF2563EB),
+    DARK_SUSPENSE("Dark Suspense", 0xFFE11D48),
+    LOFI_CHILL("Midnight Lo-Fi", 0xFF6366F1),
+    GAMING_HYPE("Gaming Hype", 0xFF059669),
+    COMEDY_QUIRKY("Comedy Quirky", 0xFFD97706),
+    TRAP_PHONK("808 Drift Beat", 0xFF9333EA),
+    TROPICAL_VLOG("Sunny Vlog", 0xFF0EA5E9),
+    ACOUSTIC_WARM("Warm Acoustic", 0xFFEA580C),
+    TECH_FUTURE("Future Tech", 0xFF0891B2),
+    HORROR_AMBIENCE("Horror Tension", 0xFFDC2626)
 }
 
 data class MusicTrackAsset(
@@ -155,8 +166,11 @@ data class MusicTrackAsset(
     val bpm: Int,
     val keySignature: String,
     val description: String,
-    val licenseLabel: String = "Original Synthesized • Royalty-Free"
-)
+    val licenseLabel: String = "Original Synthesized • Royalty-Free",
+    val assetPath: String? = null
+) {
+    val isRealAudio: Boolean get() = !assetPath.isNullOrBlank()
+}
 
 data class MusicPlacement(
     val trackId: String?,

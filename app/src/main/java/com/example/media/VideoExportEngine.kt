@@ -120,6 +120,27 @@ class VideoExportEngine(
                     listOf(ClipSegment(startMs = 0L, endMs = metadata.durationMs, label = "Clip 1"))
                 }
                 val totalExportDurationMs = validClips.sumOf { it.durationMs }.coerceAtLeast(500L)
+                val firstClipOffsetMs = validClips.first().startMs
+                val remappedSfx = placedSfx.mapNotNull { sfx ->
+                    val shifted = sfx.timestampMs - firstClipOffsetMs
+                    if (shifted in 0L until totalExportDurationMs) sfx.copy(timestampMs = shifted) else null
+                }
+                val remappedCaptions = captions.mapNotNull { cap ->
+                    val newStart = (cap.startMs - firstClipOffsetMs).coerceAtLeast(0L)
+                    val newEnd = (cap.endMs - firstClipOffsetMs).coerceAtMost(totalExportDurationMs)
+                    if (newEnd > newStart + 100L) {
+                        cap.copy(
+                            startMs = newStart,
+                            endMs = newEnd,
+                            words = cap.words.map { w ->
+                                w.copy(
+                                    startMs = (w.startMs - firstClipOffsetMs).coerceIn(newStart, newEnd),
+                                    endMs = (w.endMs - firstClipOffsetMs).coerceIn(newStart, newEnd)
+                                )
+                            }
+                        )
+                    } else null
+                }
 
                 val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -128,7 +149,7 @@ class VideoExportEngine(
 
                 // 1. Render real SFX + ducked BGM mix into a WAV file if enabled
                 val shouldMixExtraAudio = config.includeAudioMix && (
-                    placedSfx.isNotEmpty() || musicPlacement.trackId != null
+                    remappedSfx.isNotEmpty() || musicPlacement.trackId != null
                     )
                 val mixedAudioWav: File? = if (shouldMixExtraAudio) {
                     _exportState.value = ExportState.Running("Synthesizing SFX & ducked music mix...", 0.12f)
@@ -136,7 +157,7 @@ class VideoExportEngine(
                     soundEngine.renderTimelineAudioMixWav(
                         outputFile = wavFile,
                         totalDurationMs = totalExportDurationMs,
-                        placedSfx = placedSfx,
+                        placedSfx = remappedSfx,
                         musicPlacement = musicPlacement,
                         sfxMasterVolume = sfxMasterVolume,
                         musicMasterVolume = musicMasterVolume,
@@ -189,10 +210,10 @@ class VideoExportEngine(
                     }
                 }
 
-                if (config.burnCaptions && captions.isNotEmpty()) {
+                if (config.burnCaptions && remappedCaptions.isNotEmpty()) {
                     val captionOverlay = DynamicCaptionBitmapOverlay(
                         context = context,
-                        captions = captions,
+                        captions = remappedCaptions,
                         style = captionStyle,
                         videoWidth = targetW,
                         videoHeight = targetH
@@ -242,20 +263,27 @@ class VideoExportEngine(
                                 stopPolling()
                                 activeTransformer = null
                                 scope.launch {
-                                    val savedPath = copyToDeviceGallery(outputFile)
-                                    val shareUri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        outputFile
-                                    )
-                                    mixedAudioWav?.delete()
-                                    _exportState.value = ExportState.Completed(
-                                        outputPath = outputFile.absolutePath,
-                                        shareUri = shareUri,
-                                        galleryDisplayPath = savedPath,
-                                        fileSizeBytes = outputFile.length(),
-                                        durationMs = totalExportDurationMs
-                                    )
+                                    try {
+                                        val savedPath = copyToDeviceGallery(outputFile)
+                                        val shareUri = FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            outputFile
+                                        )
+                                        mixedAudioWav?.delete()
+                                        _exportState.value = ExportState.Completed(
+                                            outputPath = outputFile.absolutePath,
+                                            shareUri = shareUri,
+                                            galleryDisplayPath = savedPath,
+                                            fileSizeBytes = outputFile.length(),
+                                            durationMs = totalExportDurationMs
+                                        )
+                                    } catch (e: Exception) {
+                                        mixedAudioWav?.delete()
+                                        _exportState.value = ExportState.Error(
+                                            e.localizedMessage ?: "Export rendered but could not be saved."
+                                        )
+                                    }
                                 }
                             }
 
@@ -303,7 +331,7 @@ class VideoExportEngine(
                         progressFraction = mapped.coerceIn(0.18f, 0.98f)
                     )
                 }
-                if (state != Transformer.PROGRESS_STATE_NOT_STARTED && activeTransformer === transformer) {
+                if (activeTransformer === transformer) {
                     mainHandler.postDelayed(this, 250L)
                 }
             }
@@ -491,6 +519,13 @@ private class DynamicCaptionBitmapOverlay(
                 canvas.drawText(word, x, baseline, textPaint)
                 x += textPaint.measureText(word) + spaceW
             }
+        }
+    }
+
+    override fun release() {
+        super.release()
+        if (!bitmap.isRecycled) {
+            bitmap.recycle()
         }
     }
 }

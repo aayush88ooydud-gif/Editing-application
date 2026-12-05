@@ -233,14 +233,17 @@ fun ExportScreen(
                                 text = "Share to Shorts / Reels / TikTok",
                                 icon = Icons.Rounded.Share,
                                 onClick = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "video/mp4"
-                                        putExtra(Intent.EXTRA_STREAM, exportState.shareUri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    try {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "video/mp4"
+                                            putExtra(Intent.EXTRA_STREAM, exportState.shareUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share ClipGen AI Pro Video")
+                                        )
+                                    } catch (_: Exception) {
                                     }
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, "Share ClipGen AI Pro Video")
-                                    )
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "share_exported_video_button"

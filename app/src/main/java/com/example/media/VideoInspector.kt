@@ -27,6 +27,21 @@ object VideoInspector {
         onStatus: (String, Float) -> Unit = { _, _ -> }
     ): VideoMetadata = withContext(Dispatchers.IO) {
         onStatus("Reading video container metadata...", 0.15f)
+        // Verify URI is readable and non-empty before invoking native MediaMetadataRetriever
+        try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length == 0L) {
+                    throw IllegalStateException("Selected video file is empty (0 bytes).")
+                }
+            }
+        } catch (se: SecurityException) {
+            throw se
+        } catch (ise: IllegalStateException) {
+            throw ise
+        } catch (_: Exception) {
+            // Some content providers don't support AssetFileDescriptor; let retriever validate
+        }
+
         val (displayName, fileSize) = queryFileDetails(context, uri)
         val mimeType = context.contentResolver.getType(uri) ?: inferMimeFromName(displayName)
 
@@ -48,8 +63,11 @@ object VideoInspector {
 
             onStatus("Extracting keyframe filmstrip...", 0.45f)
             if (durationMs > 0L) {
-                val frameCount = 12
+                val frameCount = 10
                 for (i in 0 until frameCount) {
+                    if (!kotlinx.coroutines.currentCoroutineContext().let { kotlinx.coroutines.Job::class.java.isInstance(it[kotlinx.coroutines.Job]) && it[kotlinx.coroutines.Job]?.isActive == true }) {
+                        break
+                    }
                     val timeUs = ((durationMs * 1000L) * i) / frameCount.coerceAtLeast(1)
                     val frame = try {
                         retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
@@ -57,7 +75,7 @@ object VideoInspector {
                         null
                     }
                     if (frame != null) {
-                        val scaled = scaleThumbnail(frame, maxDim = 160)
+                        val scaled = scaleThumbnail(frame, maxDim = 140)
                         if (scaled !== frame) frame.recycle()
                         thumbnails.add(scaled)
                     }
@@ -70,13 +88,17 @@ object VideoInspector {
             }
         }
 
+        if (durationMs <= 0L && thumbnails.isEmpty()) {
+            throw IllegalArgumentException("Could not decode video track. Please pick a valid MP4, MOV, or WebM file.")
+        }
+
         val safeDuration = durationMs.coerceAtLeast(1000L)
 
         onStatus("Analyzing audio waveform & dialogue envelope...", 0.78f)
         val peaks = if (hasAudio) {
-            extractAudioWaveform(context, uri, safeDuration, bucketCount = 72)
+            extractAudioWaveform(context, uri, safeDuration, bucketCount = 40)
         } else {
-            List(72) { 0.08f }
+            List(40) { 0.08f }
         }
 
         val avgEnergy = peaks.average().toFloat().coerceAtLeast(0.08f)
@@ -134,7 +156,7 @@ object VideoInspector {
 
     /**
      * Decodes sampled PCM windows across the video's audio track to build an authentic waveform envelope.
-     * Uses fast time-seeking across buckets so even large 4K/long videos stay fast and memory-safe on mobile.
+     * Enforces a strict wall-clock budget so slow hardware audio decoders never stall video import.
      */
     private fun extractAudioWaveform(
         context: Context,
@@ -144,6 +166,8 @@ object VideoInspector {
     ): List<Float> {
         val extractor = MediaExtractor()
         val buckets = FloatArray(bucketCount)
+        var lastComputedBucket = -1
+        val deadlineMs = System.currentTimeMillis() + 2_500L
         try {
             extractor.setDataSource(context, uri, null)
             var audioTrackIndex = -1
@@ -172,6 +196,7 @@ object VideoInspector {
                 val stepUs = (durationMs * 1000L) / bucketCount.coerceAtLeast(1)
 
                 for (b in 0 until bucketCount) {
+                    if (System.currentTimeMillis() > deadlineMs) break
                     val seekUs = b * stepUs
                     extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                     codec.flush()
@@ -180,9 +205,9 @@ object VideoInspector {
                     var decodedBuffers = 0
                     var attempts = 0
 
-                    while (decodedBuffers < 2 && attempts < 8) {
+                    while (decodedBuffers < 1 && attempts < 6) {
                         attempts++
-                        val inIdx = codec.dequeueInputBuffer(8_000L)
+                        val inIdx = codec.dequeueInputBuffer(5_000L)
                         if (inIdx >= 0) {
                             val inBuf = codec.getInputBuffer(inIdx)
                             if (inBuf != null) {
@@ -196,7 +221,7 @@ object VideoInspector {
                             }
                         }
 
-                        val outIdx = codec.dequeueOutputBuffer(bufferInfo, 8_000L)
+                        val outIdx = codec.dequeueOutputBuffer(bufferInfo, 5_000L)
                         if (outIdx >= 0) {
                             val outBuf = codec.getOutputBuffer(outIdx)
                             if (outBuf != null && bufferInfo.size > 0) {
@@ -219,6 +244,7 @@ object VideoInspector {
                         }
                     }
                     buckets[b] = peak
+                    lastComputedBucket = b
                 }
             } finally {
                 try {
@@ -233,6 +259,14 @@ object VideoInspector {
             try {
                 extractor.release()
             } catch (_: Exception) {
+            }
+        }
+
+        // If the wall-clock guard ended early on a slow device, fill remaining buckets cleanly
+        if (lastComputedBucket in 0 until bucketCount - 1) {
+            val fill = buckets[lastComputedBucket].coerceAtLeast(0.12f)
+            for (b in (lastComputedBucket + 1) until bucketCount) {
+                buckets[b] = fill
             }
         }
 

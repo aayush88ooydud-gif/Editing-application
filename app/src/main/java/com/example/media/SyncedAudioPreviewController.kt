@@ -24,6 +24,7 @@ class SyncedAudioPreviewController(
     private val soundEngine: ProceduralSoundEngine
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bgmLock = Any()
     private val firedSfxIds = mutableSetOf<String>()
     private var lastPositionMs = -1L
 
@@ -38,6 +39,7 @@ class SyncedAudioPreviewController(
     fun onSeekOrReset() {
         firedSfxIds.clear()
         lastPositionMs = -1L
+        soundEngine.stopAllOneShots()
     }
 
     fun onPlaybackTick(
@@ -91,14 +93,20 @@ class SyncedAudioPreviewController(
         val targetGain = (musicPlacement.volume * musicMasterVolume * duck * swell).coerceIn(0.02f, 0.95f)
         // Smooth volume ramp to prevent zipper/click noise
         currentGain += (targetGain - currentGain) * 0.25f
-        try {
-            bgmTrack?.setVolume(currentGain)
-        } catch (_: Exception) {
+        val activeTrack = bgmTrack
+        if (activeTrack != null) {
+            try {
+                if (activeTrack.state == AudioTrack.STATE_INITIALIZED) {
+                    activeTrack.setVolume(currentGain)
+                }
+            } catch (_: Exception) {
+            }
         }
 
-        if (currentBgmTrackId != trackId && bgmJob == null) {
-            startBgmLoop(trackId)
-        } else if (currentBgmTrackId != trackId) {
+        val needsStart = synchronized(bgmLock) {
+            currentBgmTrackId != trackId || bgmJob?.isActive != true
+        }
+        if (needsStart) {
             startBgmLoop(trackId)
         }
     }
@@ -106,14 +114,13 @@ class SyncedAudioPreviewController(
     private fun startBgmLoop(trackId: String) {
         stopBgm()
         val asset = SoundCatalog.findMusicById(trackId) ?: return
-        currentBgmTrackId = trackId
-
-        bgmJob = scope.launch {
-            val samples = soundEngine.synthesizeMusicLoop(
-                mood = asset.mood,
-                durationMs = 8000L,
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val samples = soundEngine.loadMusicSamples(
+                track = asset,
+                durationMs = if (asset.isRealAudio) 36_000L else 8_000L,
                 seamlessLoop = true
             )
+            if (!isActive) return@launch
             val pcm = ShortArray(samples.size) { i ->
                 (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }
@@ -122,6 +129,8 @@ class SyncedAudioPreviewController(
                 AudioFormat.CHANNEL_OUT_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
+            if (minBuf <= 0) return@launch
+
             val track = try {
                 AudioTrack.Builder()
                     .setAudioAttributes(
@@ -144,12 +153,24 @@ class SyncedAudioPreviewController(
                 return@launch
             }
 
-            if (!isActive) {
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
                 try { track.release() } catch (_: Exception) {}
                 return@launch
             }
 
-            bgmTrack = track
+            val registered = synchronized(bgmLock) {
+                if (isActive && currentBgmTrackId == trackId) {
+                    bgmTrack = track
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!registered) {
+                try { track.release() } catch (_: Exception) {}
+                return@launch
+            }
+
             try {
                 track.setVolume(currentGain)
                 track.play()
@@ -164,31 +185,53 @@ class SyncedAudioPreviewController(
                 }
             } catch (_: Exception) {
             } finally {
+                synchronized(bgmLock) {
+                    if (bgmTrack === track) {
+                        bgmTrack = null
+                    }
+                }
                 try {
-                    track.pause()
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.pause()
+                    }
                     track.flush()
                     track.stop()
+                } catch (_: Exception) {
+                }
+                try {
                     track.release()
                 } catch (_: Exception) {
                 }
             }
         }
+        synchronized(bgmLock) {
+            currentBgmTrackId = trackId
+            bgmJob = job
+        }
+        job.start()
     }
 
     fun stopBgm() {
-        val jobToCancel = bgmJob
-        val trackToStop = bgmTrack
-        bgmJob = null
-        bgmTrack = null
-        currentBgmTrackId = null
+        val jobToCancel: Job?
+        val trackToStop: AudioTrack?
+        synchronized(bgmLock) {
+            jobToCancel = bgmJob
+            trackToStop = bgmTrack
+            bgmJob = null
+            bgmTrack = null
+            currentBgmTrackId = null
+        }
         jobToCancel?.cancel()
+        soundEngine.stopAllOneShots()
         if (trackToStop != null) {
+            // Only pause/stop to unblock write(); the streaming coroutine's finally block releases the track once.
             scope.launch {
                 try {
-                    trackToStop.pause()
+                    if (trackToStop.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        trackToStop.pause()
+                    }
                     trackToStop.flush()
                     trackToStop.stop()
-                    trackToStop.release()
                 } catch (_: Exception) {
                 }
             }

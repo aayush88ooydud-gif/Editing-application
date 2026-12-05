@@ -103,20 +103,23 @@ fun HomeDashboardScreen(
     onOpenSoundLibrary: () -> Unit,
     onDeleteRecent: (String) -> Unit,
     onDismissError: () -> Unit,
+    onReportError: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
     var launchIntoCaptions by remember { mutableStateOf(false) }
 
     // Zero-permission Android Photo Picker for videos
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            if (launchIntoCaptions) onAutoCaptionVideoSelected(uri) else onVideoSelected(uri)
-        }
+        val openCaptions = launchIntoCaptions
         launchIntoCaptions = false
+        if (uri != null) {
+            if (openCaptions) onAutoCaptionVideoSelected(uri) else onVideoSelected(uri)
+        }
     }
 
     // Zero-permission SAF Document Picker specifically supporting MP4, MOV, and WebM
@@ -131,8 +134,59 @@ fun HomeDashboardScreen(
         contract = ActivityResultContracts.CaptureVideo()
     ) { success ->
         val uri = pendingCaptureUri
-        if (success && uri != null) {
+        val file = pendingCaptureFile
+        pendingCaptureUri = null
+        pendingCaptureFile = null
+        if (success && uri != null && (file == null || (file.exists() && file.length() > 0L))) {
             onVideoSelected(uri)
+        } else {
+            file?.delete()
+        }
+    }
+
+    val safeLaunchPhotoPicker: (Boolean) -> Unit = { openCaptions ->
+        launchIntoCaptions = openCaptions
+        try {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+            )
+        } catch (_: Exception) {
+            launchIntoCaptions = false
+            // Fallback to SAF document picker if Photo Picker is unavailable on this device
+            try {
+                filePickerLauncher.launch(arrayOf("video/mp4", "video/quicktime", "video/webm", "video/*"))
+            } catch (_: Exception) {
+                onReportError("No video picker app is available on this device.")
+            }
+        }
+    }
+
+    val safeLaunchFilePicker: () -> Unit = {
+        try {
+            filePickerLauncher.launch(
+                arrayOf("video/mp4", "video/quicktime", "video/webm", "video/*")
+            )
+        } catch (_: Exception) {
+            onReportError("No file browser app is available to pick videos.")
+        }
+    }
+
+    val safeLaunchCamera: () -> Unit = {
+        try {
+            val captureDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val videoFile = File(captureDir, "capture_${System.currentTimeMillis()}.mp4")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                videoFile
+            )
+            pendingCaptureFile = videoFile
+            pendingCaptureUri = uri
+            cameraCaptureLauncher.launch(uri)
+        } catch (_: Exception) {
+            pendingCaptureFile = null
+            pendingCaptureUri = null
+            onReportError("Camera video recorder is unavailable on this device. Use Upload Video instead.")
         }
     }
 
@@ -316,24 +370,14 @@ fun HomeDashboardScreen(
                             GradientActionButton(
                                 text = "Upload Video",
                                 icon = Icons.Rounded.UploadFile,
-                                onClick = {
-                                    launchIntoCaptions = false
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                    )
-                                },
+                                onClick = { safeLaunchPhotoPicker(false) },
                                 modifier = Modifier.weight(1f),
                                 testTag = "upload_gallery_button"
                             )
                             GradientActionButton(
                                 text = "Auto Captions",
                                 icon = Icons.Rounded.Subtitles,
-                                onClick = {
-                                    launchIntoCaptions = true
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                    )
-                                },
+                                onClick = { safeLaunchPhotoPicker(true) },
                                 modifier = Modifier.weight(1f),
                                 testTag = "home_auto_caption_button"
                             )
@@ -346,11 +390,7 @@ fun HomeDashboardScreen(
                             SecondaryGlassAction(
                                 text = "Files (MOV/WebM)",
                                 icon = Icons.Rounded.FolderOpen,
-                                onClick = {
-                                    filePickerLauncher.launch(
-                                        arrayOf("video/mp4", "video/quicktime", "video/webm", "video/*")
-                                    )
-                                },
+                                onClick = safeLaunchFilePicker,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("upload_files_button")
@@ -358,17 +398,7 @@ fun HomeDashboardScreen(
                             SecondaryGlassAction(
                                 text = "Record Clip",
                                 icon = Icons.Rounded.Videocam,
-                                onClick = {
-                                    val captureDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                                    val videoFile = File(captureDir, "capture_${System.currentTimeMillis()}.mp4")
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        videoFile
-                                    )
-                                    pendingCaptureUri = uri
-                                    cameraCaptureLauncher.launch(uri)
-                                },
+                                onClick = safeLaunchCamera,
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("record_video_button")
@@ -530,7 +560,7 @@ fun HomeDashboardScreen(
                 ) {
                     CapabilityTile(
                         title = "AI Sound Engine",
-                        subtitle = "30 original SFX + ducking",
+                        subtitle = "${com.example.audio.SoundCatalog.soundEffects.size} SFX + ${com.example.audio.SoundCatalog.musicTracks.size} BGM",
                         icon = Icons.Rounded.GraphicEq,
                         accent = NeonViolet,
                         onClick = onOpenSoundLibrary,
@@ -541,12 +571,7 @@ fun HomeDashboardScreen(
                         subtitle = "Hinglish + voice sync",
                         icon = Icons.Rounded.Subtitles,
                         accent = CyanGlow,
-                        onClick = {
-                            launchIntoCaptions = true
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
-                        },
+                        onClick = { safeLaunchPhotoPicker(true) },
                         modifier = Modifier.weight(1f)
                     )
                     CapabilityTile(
@@ -554,11 +579,7 @@ fun HomeDashboardScreen(
                         subtitle = "Before/After LUTs",
                         icon = Icons.Rounded.Palette,
                         accent = StudioEmerald,
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                            )
-                        },
+                        onClick = { safeLaunchPhotoPicker(false) },
                         modifier = Modifier.weight(1f)
                     )
                 }

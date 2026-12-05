@@ -746,37 +746,63 @@ fun SoundFxEditorPanel(
         }
     }
 
-    // Quick Replace SFX Dialog (scrollable across all 30 original SFX)
+    // Quick Replace SFX Dialog (searchable across all real Creator Pack + synthesized SFX)
     replacingId?.let { targetId ->
+        var replaceQuery by remember(targetId) { mutableStateOf("") }
+        val candidates = remember(replaceQuery) {
+            val q = replaceQuery.trim().lowercase()
+            if (q.isEmpty()) SoundCatalog.soundEffects
+            else SoundCatalog.soundEffects.filter {
+                it.name.lowercase().contains(q) ||
+                    it.moodTag.lowercase().contains(q) ||
+                    it.category.displayName.lowercase().contains(q) ||
+                    it.situationTags.any { tag -> tag.lowercase().contains(q) }
+            }
+        }
         AlertDialog(
             onDismissRequest = { replacingId = null },
             containerColor = ObsidianSurface,
             title = { Text("Replace Sound Effect", color = TextPrimary) },
             text = {
-                LazyColumn(
-                    modifier = Modifier.height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(SoundCatalog.soundEffects, key = { it.id }) { candidate ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(ObsidianElevated)
-                                .clickable {
-                                    onReplaceSfx(targetId, candidate)
-                                    replacingId = null
-                                }
-                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(candidate.name, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                            Text(
-                                candidate.category.displayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(candidate.category.accentHex)
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = replaceQuery,
+                        onValueChange = { replaceQuery = it },
+                        placeholder = { Text("Search whoosh, money, shock, punch...") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    LazyColumn(
+                        modifier = Modifier.height(310.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(candidates, key = { it.id }) { candidate ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ObsidianElevated)
+                                    .clickable {
+                                        onReplaceSfx(targetId, candidate)
+                                        replacingId = null
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = candidate.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (candidate.isRealAudio) "Real • ${candidate.moodTag}" else candidate.category.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (candidate.isRealAudio) StudioEmerald else Color(candidate.category.accentHex)
+                                )
+                            }
                         }
                     }
                 }
@@ -907,9 +933,9 @@ fun MusicAndMixPanel(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(track.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                "${track.mood.label} • ${track.bpm} BPM • Original Royalty-Free",
+                                "${track.mood.label} • ${track.bpm} BPM • ${if (track.isRealAudio) "Real Studio Audio" else "Synthesized Royalty-Free"}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
+                                color = if (track.isRealAudio) StudioEmerald else TextSecondary
                             )
                         }
                         if (selected) {

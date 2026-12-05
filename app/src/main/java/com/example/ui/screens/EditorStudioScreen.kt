@@ -97,6 +97,8 @@ fun EditorStudioScreen(
     onDismissAiNotice: () -> Unit,
     onTogglePlay: () -> Unit,
     onSetPlaying: (Boolean) -> Unit,
+    onPlaybackEnded: () -> Unit,
+    onPauseForLifecycle: () -> Unit,
     onSeekMs: (Long, Boolean) -> Unit,
     onToggleBeforeAfter: () -> Unit,
     onAspectRatioChange: (AspectRatioPreset) -> Unit,
@@ -242,7 +244,8 @@ fun EditorStudioScreen(
             playheadMsFlow = playheadMsFlow,
             seekCommandFlow = seekCommandFlow,
             onTogglePlay = onTogglePlay,
-            onSetPlaying = onSetPlaying,
+            onPlaybackEnded = onPlaybackEnded,
+            onPauseForLifecycle = onPauseForLifecycle,
             onSeekMs = onSeekMs,
             onAspectRatioChange = onAspectRatioChange,
             modifier = Modifier
@@ -407,7 +410,8 @@ private fun PinnedPreviewDeck(
     playheadMsFlow: StateFlow<Long>,
     seekCommandFlow: StateFlow<SeekCommand?>,
     onTogglePlay: () -> Unit,
-    onSetPlaying: (Boolean) -> Unit,
+    onPlaybackEnded: () -> Unit,
+    onPauseForLifecycle: () -> Unit,
     onSeekMs: (Long, Boolean) -> Unit,
     onAspectRatioChange: (AspectRatioPreset) -> Unit,
     modifier: Modifier = Modifier
@@ -432,8 +436,9 @@ private fun PinnedPreviewDeck(
             colorGrade = uiState.editor.colorGrade,
             showBeforeColor = uiState.showBeforeColor,
             onPlayheadUpdated = { pos -> onSeekMs(pos, false) },
-            onPlaybackEnded = { onSetPlaying(false) },
+            onPlaybackEnded = onPlaybackEnded,
             onTogglePlay = onTogglePlay,
+            onPauseForLifecycle = onPauseForLifecycle,
             stageHeight = 216.dp
         )
 

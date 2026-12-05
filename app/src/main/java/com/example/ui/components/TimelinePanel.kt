@@ -125,6 +125,7 @@ fun MultiTrackTimelinePanel(
         Spacer(modifier = Modifier.height(8.dp))
 
         // Interactive scrubbable multi-track area
+        val latestOnSeek = androidx.compose.runtime.rememberUpdatedState(onSeekMs)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -134,15 +135,17 @@ fun MultiTrackTimelinePanel(
                 .border(1.dp, Color(0x997DD3FC), RoundedCornerShape(12.dp))
                 .pointerInput(totalMs) {
                     detectTapGestures { offset ->
-                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekMs((frac * totalMs).toLong())
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val frac = (offset.x / widthPx).coerceIn(0f, 1f)
+                        latestOnSeek.value((frac * totalMs).toLong())
                     }
                 }
                 .pointerInput(totalMs) {
                     detectHorizontalDragGestures { change, _ ->
                         change.consume()
-                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekMs((frac * totalMs).toLong())
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        val frac = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        latestOnSeek.value((frac * totalMs).toLong())
                     }
                 }
                 .testTag("timeline_scrub_area")

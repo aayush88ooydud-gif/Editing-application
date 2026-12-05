@@ -12,7 +12,7 @@ import com.example.model.SoundEffectAsset
 object SoundCatalog {
 
     val soundEffects: List<SoundEffectAsset> = listOf(
-        // FUNNY
+        // ================= FUNNY & MEME (12) =================
         SoundEffectAsset(
             id = "sfx_funny_boing",
             name = "Cartoon Spring Boing",
@@ -38,6 +38,14 @@ object SoundCatalog {
             description = "Classic rising slide whistle for comedic surprise moments."
         ),
         SoundEffectAsset(
+            id = "sfx_funny_whistle_down",
+            name = "Slide Whistle Fail",
+            category = SoundCategory.FUNNY,
+            moodTag = "Fail",
+            durationMs = 660L,
+            description = "Descending cartoon slide whistle for awkward drops and bloopers."
+        ),
+        SoundEffectAsset(
             id = "sfx_funny_rimshot",
             name = "Comedy Rimshot",
             category = SoundCategory.FUNNY,
@@ -53,8 +61,56 @@ object SoundCatalog {
             durationMs = 380L,
             description = "Hollow percussive knock tailored for meme cutaways."
         ),
+        SoundEffectAsset(
+            id = "sfx_funny_sad_trombone",
+            name = "Sad Trombone Wah-Wah",
+            category = SoundCategory.FUNNY,
+            moodTag = "Fail",
+            durationMs = 1350L,
+            description = "Four-note descending comedy brass groan for hilarious fails."
+        ),
+        SoundEffectAsset(
+            id = "sfx_funny_cartoon_slip",
+            name = "Cartoon Slip & Thud",
+            category = SoundCategory.FUNNY,
+            moodTag = "Slapstick",
+            durationMs = 740L,
+            description = "Rapid upward banana-peel zip ending in a comic floor thud."
+        ),
+        SoundEffectAsset(
+            id = "sfx_funny_record_scratch",
+            name = "Record Scratch Freeze",
+            category = SoundCategory.FUNNY,
+            moodTag = "Plot Freeze",
+            durationMs = 560L,
+            description = "Sharp vinyl record halt for sudden freeze-frame storytelling."
+        ),
+        SoundEffectAsset(
+            id = "sfx_funny_airhorn",
+            name = "Hype Airhorn Burst",
+            category = SoundCategory.FUNNY,
+            moodTag = "Meme Hype",
+            durationMs = 880L,
+            description = "Triple-stutter celebratory horn blast for viral punchlines."
+        ),
+        SoundEffectAsset(
+            id = "sfx_funny_clown_honk",
+            name = "Double Clown Honk",
+            category = SoundCategory.FUNNY,
+            moodTag = "Silly",
+            durationMs = 460L,
+            description = "Playful double nasal honk for roasting or goofy mistakes."
+        ),
+        SoundEffectAsset(
+            id = "sfx_funny_quack",
+            name = "Comic Quack Bloop",
+            category = SoundCategory.FUNNY,
+            moodTag = "Censor",
+            durationMs = 340L,
+            description = "Punchy comic duck quack great for playful bleeps and reactions."
+        ),
 
-        // SUSPENSE
+        // ================= SUSPENSE (8) =================
         SoundEffectAsset(
             id = "sfx_suspense_riser",
             name = "Cinematic Riser Sweep",
@@ -95,8 +151,32 @@ object SoundCatalog {
             durationMs = 1150L,
             description = "Deep trailer-style harmonic blast for dramatic cliffhangers."
         ),
+        SoundEffectAsset(
+            id = "sfx_suspense_plot_twist",
+            name = "Plot Twist Boom",
+            category = SoundCategory.SUSPENSE,
+            moodTag = "Reveal",
+            durationMs = 960L,
+            description = "Sub-drop combined with a dark bell chime for shocking reveals."
+        ),
+        SoundEffectAsset(
+            id = "sfx_suspense_tension_build",
+            name = "Accelerating Pulse Build",
+            category = SoundCategory.SUSPENSE,
+            moodTag = "Build-Up",
+            durationMs = 1500L,
+            description = "Speeding low-end throb that pulls viewers to the edge of their seat."
+        ),
+        SoundEffectAsset(
+            id = "sfx_suspense_detective_pluck",
+            name = "Mystery Bass Pluck",
+            category = SoundCategory.SUSPENSE,
+            moodTag = "Sleuth",
+            durationMs = 1050L,
+            description = "Stealthy four-note sneaking bass walk for secret reveals."
+        ),
 
-        // SCARY & TENSION
+        // ================= SCARY & TENSION (8) =================
         SoundEffectAsset(
             id = "sfx_scary_heartbeat",
             name = "Double Heartbeat Thump",
@@ -137,8 +217,32 @@ object SoundCatalog {
             durationMs = 1500L,
             description = "Subterranean low-frequency pressure build."
         ),
+        SoundEffectAsset(
+            id = "sfx_scary_creaky_door",
+            name = "Creaky Door Groan",
+            category = SoundCategory.SCARY_TENSION,
+            moodTag = "Creepy",
+            durationMs = 1220L,
+            description = "Slow wooden hinge groan for eerie hallway or spooky story edits."
+        ),
+        SoundEffectAsset(
+            id = "sfx_scary_radio_static",
+            name = "Ghost Radio Static",
+            category = SoundCategory.SCARY_TENSION,
+            moodTag = "Glitch Horror",
+            durationMs = 980L,
+            description = "Crackling dead-channel radio hiss for found-footage tension."
+        ),
+        SoundEffectAsset(
+            id = "sfx_scary_jumpscare",
+            name = "Jump Scare Shriek",
+            category = SoundCategory.SCARY_TENSION,
+            moodTag = "Shock",
+            durationMs = 860L,
+            description = "Explosive dissonant sting + sub hit for sudden horror climaxes."
+        ),
 
-        // SAD & EMOTIONAL
+        // ================= SAD & EMOTIONAL (8) =================
         SoundEffectAsset(
             id = "sfx_sad_piano",
             name = "Emotional Minor Piano",
@@ -179,8 +283,32 @@ object SoundCatalog {
             durationMs = 1100L,
             description = "Tender bell tone marking an emotional realization."
         ),
+        SoundEffectAsset(
+            id = "sfx_sad_violin",
+            name = "Lonely Violin Glide",
+            category = SoundCategory.SAD_EMOTIONAL,
+            moodTag = "Strings",
+            durationMs = 1480L,
+            description = "Expressive descending vibrato string note for poignant drama."
+        ),
+        SoundEffectAsset(
+            id = "sfx_sad_thunder",
+            name = "Distant Storm Rumble",
+            category = SoundCategory.SAD_EMOTIONAL,
+            moodTag = "Moody",
+            durationMs = 1650L,
+            description = "Soft rolling far-off thunder wash for melancholic cutaways."
+        ),
+        SoundEffectAsset(
+            id = "sfx_sad_vinyl",
+            name = "Warm Nostalgia Crackle",
+            category = SoundCategory.SAD_EMOTIONAL,
+            moodTag = "Flashback",
+            durationMs = 1400L,
+            description = "Lo-fi vinyl dust crackle with warm chords for flashback scenes."
+        ),
 
-        // ACTION & GAMING
+        // ================= ACTION & GAMING (10) =================
         SoundEffectAsset(
             id = "sfx_action_impact",
             name = "Cinematic Sub Impact",
@@ -221,8 +349,48 @@ object SoundCatalog {
             durationMs = 420L,
             description = "High-energy frequency zap for fast-paced gaming edits."
         ),
+        SoundEffectAsset(
+            id = "sfx_action_sword_clash",
+            name = "Blade Metal Clash",
+            category = SoundCategory.ACTION_GAMING,
+            moodTag = "Combat",
+            durationMs = 640L,
+            description = "Sharp steel-on-steel metallic ring for anime and action edits."
+        ),
+        SoundEffectAsset(
+            id = "sfx_action_coin",
+            name = "Arcade Coin Collect",
+            category = SoundCategory.ACTION_GAMING,
+            moodTag = "Arcade",
+            durationMs = 360L,
+            description = "Crisp two-tone retro pickup ding for points and bonuses."
+        ),
+        SoundEffectAsset(
+            id = "sfx_action_gameover",
+            name = "8-Bit Game Over",
+            category = SoundCategory.ACTION_GAMING,
+            moodTag = "Retro Fail",
+            durationMs = 980L,
+            description = "Classic descending chiptune defeat melody for gaming fails."
+        ),
+        SoundEffectAsset(
+            id = "sfx_action_shield_charge",
+            name = "Power Shield Charge",
+            category = SoundCategory.ACTION_GAMING,
+            moodTag = "Energy",
+            durationMs = 820L,
+            description = "Rising harmonic plasma charge for power-ups and ultimate moves."
+        ),
+        SoundEffectAsset(
+            id = "sfx_action_headshot_ping",
+            name = "Clutch Hitmarker Ping",
+            category = SoundCategory.ACTION_GAMING,
+            moodTag = "FPS",
+            durationMs = 340L,
+            description = "Snappy metallic hit-confirm ping for FPS montage highlights."
+        ),
 
-        // TRANSITIONS
+        // ================= TRANSITIONS (10) =================
         SoundEffectAsset(
             id = "sfx_trans_whoosh",
             name = "Pro Air Whoosh",
@@ -262,10 +430,116 @@ object SoundCatalog {
             moodTag = "Riser",
             durationMs = 850L,
             description = "Tight upward suction leading straight into a clean hit."
+        ),
+        SoundEffectAsset(
+            id = "sfx_trans_reverse_cymbal",
+            name = "Reverse Cymbal Suck",
+            category = SoundCategory.TRANSITIONS,
+            moodTag = "Sweep",
+            durationMs = 920L,
+            description = "Bright reversed metallic swell into a crisp cut point."
+        ),
+        SoundEffectAsset(
+            id = "sfx_trans_tape_rewind",
+            name = "Tape Rewind Zip",
+            category = SoundCategory.TRANSITIONS,
+            moodTag = "Rewind",
+            durationMs = 540L,
+            description = "High-speed analog cassette rewind for flashbacks and recaps."
+        ),
+        SoundEffectAsset(
+            id = "sfx_trans_camera_shutter",
+            name = "DSLR Camera Shutter",
+            category = SoundCategory.TRANSITIONS,
+            moodTag = "Freeze Frame",
+            durationMs = 280L,
+            description = "Crisp mechanical photo snap for screenshot overlays and stills."
+        ),
+        SoundEffectAsset(
+            id = "sfx_trans_vinyl_down",
+            name = "Turntable Power Down",
+            category = SoundCategory.TRANSITIONS,
+            moodTag = "Slowdown",
+            durationMs = 760L,
+            description = "Pitch-slowing tape stop effect for abrupt comedic pauses."
+        ),
+        SoundEffectAsset(
+            id = "sfx_trans_page_flip",
+            name = "Quick Page Flip",
+            category = SoundCategory.TRANSITIONS,
+            moodTag = "Slide",
+            durationMs = 340L,
+            description = "Light paper flutter whoosh for listicles and chapter titles."
+        ),
+
+        // ================= ALERTS & SOCIAL UI (8) =================
+        SoundEffectAsset(
+            id = "sfx_social_bell_ping",
+            name = "Notification Bell Ding",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Alert",
+            durationMs = 560L,
+            description = "Crystal-clear bell chime for call-to-action reminders."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_subscribe_click",
+            name = "Subscribe Pop Click",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "CTA",
+            durationMs = 320L,
+            description = "Satisfying tactile click + chime for like/subscribe popups."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_cash_register",
+            name = "Cash Register Ka-Ching",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Money",
+            durationMs = 680L,
+            description = "Snappy mechanical clack + bright bell for finance & profit clips."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_typewriter",
+            name = "Typewriter Text Burst",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Text",
+            durationMs = 520L,
+            description = "Rapid vintage mechanical key clacks synced for on-screen text."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_msg_bloop",
+            name = "Chat Message Bloop",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Chat",
+            durationMs = 280L,
+            description = "Friendly rising two-note pop for DM bubbles and text overlays."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_correct",
+            name = "Quiz Correct Chime",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Success",
+            durationMs = 540L,
+            description = "Bright ascending triad for right answers and myth-busting tips."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_wrong_buzzer",
+            name = "Wrong Answer Buzzer",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Buzzer",
+            durationMs = 560L,
+            description = "Bold double game-show buzz for wrong guesses and debunked claims."
+        ),
+        SoundEffectAsset(
+            id = "sfx_social_sparkle",
+            name = "Magic Sparkle Twinkle",
+            category = SoundCategory.SOCIAL_UI,
+            moodTag = "Glow",
+            durationMs = 680L,
+            description = "Shimmering ascending harp-bell glissando for transformations."
         )
     )
 
-    val musicTracks: List<MusicTrackAsset> = listOf(
+    val musicTracks: List<MusicTrackAsset> = CreatorPackCatalog.realMusicTracks + listOf(
         MusicTrackAsset(
             id = "bgm_neon_pulse",
             title = "Neon Pulse Drive",
@@ -313,6 +587,54 @@ object SoundCatalog {
             bpm = 132,
             keySignature = "E Minor",
             description = "High-tempo electric synth bassline for gaming & action highlights."
+        ),
+        MusicTrackAsset(
+            id = "bgm_comedy_bounce",
+            title = "Quirky Pizzicato Bounce",
+            mood = MusicMood.COMEDY_QUIRKY,
+            bpm = 116,
+            keySignature = "C Major",
+            description = "Playful bouncy staccato plucks tailor-made for comedy skits & memes."
+        ),
+        MusicTrackAsset(
+            id = "bgm_trap_drift",
+            title = "Midnight 808 Drift",
+            mood = MusicMood.TRAP_PHONK,
+            bpm = 136,
+            keySignature = "G Minor",
+            description = "Hard-hitting 808 bass bounce for car edits, gym clips & viral transitions."
+        ),
+        MusicTrackAsset(
+            id = "bgm_skyline_vlog",
+            title = "Skyline Sunny Vlog",
+            mood = MusicMood.TROPICAL_VLOG,
+            bpm = 108,
+            keySignature = "F Major",
+            description = "Bright upbeat tropical synth chords for travel & lifestyle reels."
+        ),
+        MusicTrackAsset(
+            id = "bgm_golden_acoustic",
+            title = "Golden Hour Acoustic",
+            mood = MusicMood.ACOUSTIC_WARM,
+            bpm = 92,
+            keySignature = "D Major",
+            description = "Warm plucked harmonic arpeggios for storytelling and day-in-the-life clips."
+        ),
+        MusicTrackAsset(
+            id = "bgm_future_tech",
+            title = "Future Tech Pulse",
+            mood = MusicMood.TECH_FUTURE,
+            bpm = 118,
+            keySignature = "B Minor",
+            description = "Clean crisp arpeggiated synth groove for gadget reviews and explainers."
+        ),
+        MusicTrackAsset(
+            id = "bgm_haunted_tension",
+            title = "Haunted Sub Tension",
+            mood = MusicMood.HORROR_AMBIENCE,
+            bpm = 66,
+            keySignature = "C# Minor",
+            description = "Slow unsettling low drone and eerie high tones for horror & crime stories."
         )
     )
 
