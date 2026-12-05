@@ -44,21 +44,36 @@ data class SceneSegment(
     val isBestMoment: Boolean
 )
 
+/**
+ * Primary caption display & translation modes:
+ * - Mode A: ORIGINAL (exact verbatim speech in detected language, never silently altered)
+ * - Mode B: ENGLISH_TRANSLATION (default — translates Hindi/Marathi/Hinglish/English to natural English)
+ * - Mode C: HINDI (natural Devanagari Hindi subtitles)
+ * - Plus MARATHI (Devanagari Marathi) and HINGLISH (Romanized Hindi-English)
+ */
+enum class CaptionMode(val shortLabel: String, val displayName: String, val fileTag: String) {
+    ORIGINAL("Original", "Original Language", "orig"),
+    ENGLISH_TRANSLATION("English (Auto)", "English Translation (Default)", "en"),
+    HINDI("Hindi", "Hindi (हिन्दी)", "hi"),
+    MARATHI("Marathi", "Marathi (मराठी)", "mr"),
+    HINGLISH("Hinglish", "Hinglish (Hi-En)", "hinglish")
+}
+
 enum class CaptionLanguage(val displayName: String, val code: String) {
-    AUTO_DETECT("Auto Detect", "auto"),
+    AUTO_DETECT("Auto Detect (Hi/Mr/En)", "auto"),
     ENGLISH("English", "en"),
     HINDI("Hindi (हिन्दी)", "hi"),
-    HINGLISH("Hinglish (Hi-En)", "hi-en"),
-    SPANISH("Español", "es"),
-    FRENCH("Français", "fr"),
-    JAPANESE("日本語", "ja")
+    MARATHI("Marathi (मराठी)", "mr"),
+    HINGLISH("Hinglish (Hi-En)", "hi-en")
 }
 
 data class CaptionWord(
     val text: String,
     val startMs: Long,
     val endMs: Long,
-    val isImportant: Boolean = false
+    val isImportant: Boolean = false,
+    val isUnclear: Boolean = false,
+    val customHighlightHex: Long? = null
 )
 
 data class CaptionSegment(
@@ -67,43 +82,159 @@ data class CaptionSegment(
     val endMs: Long,
     val text: String,
     val detectedLanguage: String = "English",
-    val words: List<CaptionWord> = emptyList()
-)
+    val words: List<CaptionWord> = emptyList(),
+    val originalText: String = text,
+    val originalWords: List<CaptionWord> = words,
+    val englishText: String = "",
+    val englishWords: List<CaptionWord> = emptyList(),
+    val hindiText: String = "",
+    val marathiText: String = "",
+    val hinglishText: String = "",
+    val emotion: SceneEmotion = SceneEmotion.NEUTRAL,
+    val isEdited: Boolean = false
+) {
+    val hasUnclearWords: Boolean
+        get() = words.any { it.isUnclear } || originalWords.any { it.isUnclear }
 
-enum class CaptionFontOption(val label: String) {
-    SPACE_GROTESK("Space Grotesk"),
-    MONTSERRAT("Montserrat"),
-    BANGERS("Bangers Impact"),
-    PLUS_JAKARTA("Jakarta Clean"),
-    JETBRAINS_MONO("Studio Mono")
+    fun textForMode(mode: CaptionMode): String = when (mode) {
+        CaptionMode.ORIGINAL -> originalText.ifBlank { text }
+        CaptionMode.ENGLISH_TRANSLATION -> englishText.ifBlank { text }
+        CaptionMode.HINDI -> hindiText.ifBlank { originalText.ifBlank { text } }
+        CaptionMode.MARATHI -> marathiText.ifBlank { originalText.ifBlank { text } }
+        CaptionMode.HINGLISH -> hinglishText.ifBlank { originalText.ifBlank { text } }
+    }
+}
+
+enum class CaptionFontCategory(val label: String) {
+    ALL("All"),
+    GAMING_IMPACT("Gaming & Impact"),
+    MODERN_SANS("Modern Sans"),
+    CINEMATIC("Cinematic"),
+    CREATOR_ROUNDED("Creator & Rounded"),
+    EDITORIAL_HAND("Editorial & Script"),
+    DEVANAGARI("Hindi / Marathi")
+}
+
+enum class CaptionFontOption(
+    val label: String,
+    val styleTag: String,
+    val category: CaptionFontCategory,
+    val supportsDevanagari: Boolean = false
+) {
+    ANTON("Anton", "Bold Impact", CaptionFontCategory.GAMING_IMPACT),
+    BEBAS_NEUE("Bebas Neue", "Cinematic Tall", CaptionFontCategory.CINEMATIC),
+    MONTSERRAT("Montserrat", "Creator Style", CaptionFontCategory.MODERN_SANS),
+    POPPINS("Poppins", "Modern Sans", CaptionFontCategory.MODERN_SANS),
+    OSWALD("Oswald", "Bold Condensed", CaptionFontCategory.CINEMATIC),
+    INTER("Inter", "Minimal Clean", CaptionFontCategory.MODERN_SANS),
+    ROBOTO("Roboto", "Standard Clean", CaptionFontCategory.MODERN_SANS),
+    LEAGUE_SPARTAN("League Spartan", "Bold Gaming", CaptionFontCategory.GAMING_IMPACT),
+    ARCHIVO_BLACK("Archivo Black", "Heavy Impact", CaptionFontCategory.GAMING_IMPACT),
+    BARLOW_CONDENSED("Barlow Condensed", "Cinematic", CaptionFontCategory.CINEMATIC),
+    TEKO("Teko", "Gaming & Hindi", CaptionFontCategory.DEVANAGARI, supportsDevanagari = true),
+    PLUS_JAKARTA("Plus Jakarta Sans", "Minimal Pro", CaptionFontCategory.MODERN_SANS),
+    SPACE_GROTESK("Space Grotesk", "Neon Tech", CaptionFontCategory.CREATOR_ROUNDED),
+    BANGERS("Bangers", "Meme & Comic", CaptionFontCategory.GAMING_IMPACT),
+    FREDOKA("Fredoka", "Rounded Playful", CaptionFontCategory.CREATOR_ROUNDED),
+    PLAYFAIR_DISPLAY("Playfair Display", "Editorial Serif", CaptionFontCategory.EDITORIAL_HAND),
+    CAVEAT("Caveat", "Handwritten", CaptionFontCategory.EDITORIAL_HAND),
+    JETBRAINS_MONO("JetBrains Mono", "Tech Mono", CaptionFontCategory.CREATOR_ROUNDED),
+    NOTO_SANS_DEVANAGARI("Noto Devanagari", "Hindi & Marathi", CaptionFontCategory.DEVANAGARI, supportsDevanagari = true)
 }
 
 enum class CaptionAnimation(val label: String) {
-    POP("Pop Scale"),
-    KARAOKE_GLOW("Karaoke Glow"),
-    SLIDE_UP("Slide Up"),
-    BOUNCE("Word Bounce"),
+    POP_UP("Pop-Up"),
+    WORD_REVEAL("Word Reveal"),
+    BOUNCE("Bounce"),
+    FADE_IN("Fade In"),
+    FADE_OUT("Fade Out"),
     TYPEWRITER("Typewriter"),
+    SCALE_UP("Scale Up"),
+    ZOOM_IN("Zoom In"),
+    SLIDE_UP("Slide Up"),
+    SLIDE_DOWN("Slide Down"),
+    SLIDE_LEFT("Slide Left"),
+    SLIDE_RIGHT("Slide Right"),
+    SHAKE("Shake"),
+    ELASTIC("Elastic"),
+    GLITCH("Glitch"),
+    NEON_GLOW("Neon Glow"),
+    HIGHLIGHT_SWEEP("Highlight Sweep"),
+    KARAOKE_HIGHLIGHT("Karaoke Word"),
+    DYNAMIC_TRANSITION("Dynamic Transition"),
     NONE("Static")
+}
+
+enum class CaptionVisualEffect(val label: String) {
+    NONE("None"),
+    FLASH_TRANSITION("Flash Transition"),
+    WHITE_FLASH("White Flash"),
+    RGB_SPLIT("RGB Split"),
+    NEON_GLOW("Neon Glow"),
+    LIGHT_SWEEP("Light Sweep"),
+    MOTION_BLUR("Motion Blur"),
+    GLITCH("Glitch"),
+    TEXT_SHAKE("Text Shake"),
+    GLOW_PULSE("Glow Pulse"),
+    SHADOW_DEPTH("Shadow Depth"),
+    GRADIENT_TEXT("Gradient Text"),
+    OUTLINE_ANIMATION("Outline Pulse"),
+    HIGHLIGHT_BACKGROUND("Highlight Box"),
+    CINEMATIC_LIGHT("Cinematic Light")
+}
+
+enum class CaptionShadowStyle(val label: String) {
+    NONE("None"),
+    SOFT_DROP("Soft Drop"),
+    HARD_CINEMA("Hard"),
+    DEEP_3D("3D Depth"),
+    NEON_BLOOM("Neon Glow")
+}
+
+enum class CaptionAlignment(val label: String) {
+    LEFT("Left"),
+    CENTER("Center"),
+    RIGHT("Right")
 }
 
 enum class CaptionPosition(val label: String) {
     TOP("Top"),
+    UPPER_MID("Upper"),
     CENTER("Center"),
+    LOWER_THIRD("Lower"),
     BOTTOM("Bottom")
 }
 
 data class CaptionStyle(
-    val presetName: String = "Red Studio Pop",
+    val presetName: String = "YouTube Shorts",
     val font: CaptionFontOption = CaptionFontOption.MONTSERRAT,
     val textColorArgb: Long = 0xFFFFFFFF,
+    val useGradientText: Boolean = false,
+    val gradientEndColorArgb: Long = 0xFFFACC15,
     val highlightColorArgb: Long = 0xFFEF4444,
-    val backgroundColorArgb: Long = 0xDC121218,
+    val backgroundColorArgb: Long = 0xD4121218,
+    val showBackgroundPill: Boolean = true,
+    val backgroundCornerRadiusDp: Float = 12f,
+    val outlineEnabled: Boolean = true,
+    val outlineColorArgb: Long = 0xFF0A0A0E,
+    val outlineWidthDp: Float = 2.0f,
+    val shadowStyle: CaptionShadowStyle = CaptionShadowStyle.SOFT_DROP,
+    val shadowColorArgb: Long = 0xCC000000,
     val fontSizeSp: Float = 22f,
+    val letterSpacingSp: Float = 0.2f,
+    val lineHeightMultiplier: Float = 1.18f,
+    val alignment: CaptionAlignment = CaptionAlignment.CENTER,
     val position: CaptionPosition = CaptionPosition.BOTTOM,
-    val animation: CaptionAnimation = CaptionAnimation.POP,
+    val verticalOffsetRatio: Float = 0f,
+    val respectSafeZone: Boolean = true,
     val uppercase: Boolean = false,
-    val showBackgroundPill: Boolean = true
+    val animation: CaptionAnimation = CaptionAnimation.POP_UP,
+    val animationSpeed: Float = 1.0f,
+    val animationIntensity: Float = 1.0f,
+    val visualEffect: CaptionVisualEffect = CaptionVisualEffect.NONE,
+    val effectDurationMs: Long = 280L,
+    val effectIntensity: Float = 0.7f,
+    val smartAiStylingEnabled: Boolean = true
 )
 
 enum class MusicMood(val label: String, val accentHex: Long) {
@@ -144,31 +275,9 @@ data class MusicPlacement(
     val swellTimestampsMs: List<Long> = emptyList()
 )
 
-enum class ColorGradePreset(
-    val label: String,
-    val exposure: Float,
-    val contrast: Float,
-    val saturation: Float,
-    val warmth: Float,
-    val preserveSkinTones: Boolean
-) {
-    NATURAL("Natural Clean", 0.0f, 0.04f, 0.03f, 0.0f, true),
-    CINEMATIC_TEAL_ORANGE("Teal & Orange", 0.03f, 0.16f, 0.12f, 0.14f, true),
-    WARM_GOLDEN("Warm Golden", 0.06f, 0.10f, 0.14f, 0.28f, true),
-    COOL_CYBER("Electric Cool", 0.02f, 0.18f, 0.18f, -0.24f, true),
-    MOODY_NOIR("Moody Noir", -0.08f, 0.26f, -0.35f, -0.06f, true),
-    VIBRANT_SHORTS("Vibrant Reels", 0.07f, 0.14f, 0.26f, 0.08f, true),
-    VINTAGE_FILM("Vintage 35mm", -0.02f, 0.12f, -0.10f, 0.20f, true)
-}
-
-data class ColorGradeSettings(
-    val preset: ColorGradePreset = ColorGradePreset.CINEMATIC_TEAL_ORANGE,
-    val exposure: Float = ColorGradePreset.CINEMATIC_TEAL_ORANGE.exposure,
-    val contrast: Float = ColorGradePreset.CINEMATIC_TEAL_ORANGE.contrast,
-    val saturation: Float = ColorGradePreset.CINEMATIC_TEAL_ORANGE.saturation,
-    val warmth: Float = ColorGradePreset.CINEMATIC_TEAL_ORANGE.warmth,
-    val preserveSkinTones: Boolean = true,
-    val enabled: Boolean = true
+data class SoftFilterSettings(
+    val enabled: Boolean = true,
+    val intensity: Float = 0.45f
 )
 
 data class ClipSegment(
@@ -210,13 +319,27 @@ enum class ExportPlatformPreset(
     YOUTUBE_HD("YouTube 16:9", AspectRatioPreset.LANDSCAPE_16_9, ExportResolution.HD_1080P, ExportQuality.HIGH)
 }
 
+enum class SubtitleFileFormat(val extension: String, val mimeType: String, val label: String) {
+    SRT("srt", "application/x-subrip", "SRT (.srt)"),
+    VTT("vtt", "text/vtt", "WebVTT (.vtt)")
+}
+
+data class SubtitleExportArtifact(
+    val format: SubtitleFileFormat,
+    val mode: CaptionMode,
+    val fileName: String,
+    val displayPath: String,
+    val shareUri: Uri
+)
+
 data class ExportConfig(
     val aspectRatio: AspectRatioPreset = AspectRatioPreset.VERTICAL_9_16,
     val resolution: ExportResolution = ExportResolution.HD_1080P,
     val quality: ExportQuality = ExportQuality.BALANCED,
     val platformPreset: ExportPlatformPreset = ExportPlatformPreset.YOUTUBE_SHORTS,
     val burnCaptions: Boolean = true,
-    val includeAudioMix: Boolean = true
+    val includeAudioMix: Boolean = true,
+    val exportCaptionMode: CaptionMode = CaptionMode.ENGLISH_TRANSLATION
 )
 
 sealed interface ExportState {
@@ -243,7 +366,7 @@ enum class EditorToolTab(val label: String) {
     AI_INSIGHTS("AI Plan"),
     CAPTIONS("Captions"),
     MUSIC_MIX("Music"),
-    COLOR("Color")
+    SOFT_FILTER("Soft Filter")
 }
 
 data class AnalysisProgress(
@@ -261,7 +384,9 @@ data class AiEditPlan(
     val scenes: List<SceneSegment>,
     val captions: List<CaptionSegment>,
     val musicPlacement: MusicPlacement,
-    val recommendedColorGrade: ColorGradeSettings,
+    val recommendedSoftFilter: SoftFilterSettings,
+    val recommendedCaptionStyle: CaptionStyle? = null,
+    val smartStyleReason: String = "",
     val isPlaceholderAi: Boolean,
     val aiStatusNotice: String
 )
@@ -269,9 +394,10 @@ data class AiEditPlan(
 data class EditorSnapshot(
     val clips: List<ClipSegment>,
     val captions: List<CaptionSegment>,
+    val captionMode: CaptionMode = CaptionMode.ENGLISH_TRANSLATION,
     val captionStyle: CaptionStyle,
     val musicPlacement: MusicPlacement,
-    val colorGrade: ColorGradeSettings,
+    val softFilter: SoftFilterSettings,
     val dialogueVolume: Float = 1.0f,
     val musicMasterVolume: Float = 0.55f,
     val aspectRatio: AspectRatioPreset = AspectRatioPreset.VERTICAL_9_16

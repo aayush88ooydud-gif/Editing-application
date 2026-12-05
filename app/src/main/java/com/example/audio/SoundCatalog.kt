@@ -118,68 +118,8 @@ object SoundCatalog {
         )
     )
 
-    val captionStylePresets: List<CaptionStyle> = listOf(
-        CaptionStyle(
-            presetName = "Red Studio Pop",
-            font = CaptionFontOption.MONTSERRAT,
-            textColorArgb = 0xFFFFFFFF,
-            highlightColorArgb = 0xFFEF4444,
-            backgroundColorArgb = 0xDC121218,
-            fontSizeSp = 22f,
-            position = CaptionPosition.BOTTOM,
-            animation = CaptionAnimation.POP,
-            uppercase = false,
-            showBackgroundPill = true
-        ),
-        CaptionStyle(
-            presetName = "White & Red Pill",
-            font = CaptionFontOption.SPACE_GROTESK,
-            textColorArgb = 0xFF18181B,
-            highlightColorArgb = 0xFFDC2626,
-            backgroundColorArgb = 0xF5FFFFFF,
-            fontSizeSp = 21f,
-            position = CaptionPosition.BOTTOM,
-            animation = CaptionAnimation.KARAOKE_GLOW,
-            uppercase = false,
-            showBackgroundPill = true
-        ),
-        CaptionStyle(
-            presetName = "YouTube Punch",
-            font = CaptionFontOption.BANGERS,
-            textColorArgb = 0xFFFFFBEB,
-            highlightColorArgb = 0xFFFACC15,
-            backgroundColorArgb = 0xD414141A,
-            fontSizeSp = 26f,
-            position = CaptionPosition.CENTER,
-            animation = CaptionAnimation.POP,
-            uppercase = true,
-            showBackgroundPill = true
-        ),
-        CaptionStyle(
-            presetName = "Clean Cinema",
-            font = CaptionFontOption.PLUS_JAKARTA,
-            textColorArgb = 0xFFFFFFFF,
-            highlightColorArgb = 0xFFF87171,
-            backgroundColorArgb = 0x66000000,
-            fontSizeSp = 20f,
-            position = CaptionPosition.BOTTOM,
-            animation = CaptionAnimation.SLIDE_UP,
-            uppercase = false,
-            showBackgroundPill = false
-        ),
-        CaptionStyle(
-            presetName = "Typewriter Pro",
-            font = CaptionFontOption.JETBRAINS_MONO,
-            textColorArgb = 0xFFF8FAFC,
-            highlightColorArgb = 0xFFEF4444,
-            backgroundColorArgb = 0xD9111116,
-            fontSizeSp = 18f,
-            position = CaptionPosition.TOP,
-            animation = CaptionAnimation.TYPEWRITER,
-            uppercase = true,
-            showBackgroundPill = true
-        )
-    )
+    val captionStylePresets: List<CaptionStyle>
+        get() = CaptionPresetsCatalog.presets
 
     fun findMusicById(id: String?): MusicTrackAsset? = musicTracks.find { it.id == id }
 }

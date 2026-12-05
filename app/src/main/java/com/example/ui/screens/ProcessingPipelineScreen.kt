@@ -85,11 +85,11 @@ fun ProcessingPipelineScreen(
     )
 
     val stages = listOf(
-        1 to "Inspecting Video Container, Keyframes & Audio Waveform",
-        2 to "Detecting Scenes, Pacing & Peak Highlight Beats",
-        3 to "Generating Word-Synchronized English Auto Captions",
-        4 to "Syncing Adaptive Background Music & Ducking Curve",
-        5 to "Applying Cinematic Color Grade & Skin-Tone Balance"
+        1 to "Inspecting Video Container & Decoding Speech Audio",
+        2 to "Transcribing Spoken Audio (Hindi, Marathi, English, Hinglish)",
+        3 to "Translating to Natural English & Syncing Word Timestamps",
+        4 to "Applying Smart AI Caption Style & Adaptive Ducked Music",
+        5 to "Finalizing Timeline & Gentle Soft Filter Finish"
     )
 
     Box(

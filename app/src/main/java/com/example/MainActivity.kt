@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.model.AppScreen
 import com.example.model.EditorToolTab
 import com.example.ui.screens.EditorStudioScreen
@@ -29,6 +30,7 @@ import com.example.viewmodel.ClipGenViewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -90,24 +92,28 @@ private fun ClipGenApp(
                 onOpenExport = viewModel::openExportScreen,
                 onDismissAiNotice = viewModel::dismissAiNotice,
                 onTogglePlay = viewModel::togglePlayPause,
-                onSetPlaying = viewModel::setPlaying,
                 onPlaybackEnded = viewModel::onPlaybackEnded,
                 onPauseForLifecycle = viewModel::pauseForLifecycle,
                 onSeekMs = viewModel::updatePlayhead,
-                onToggleBeforeAfter = viewModel::toggleBeforeAfterColor,
+                onToggleBeforeAfter = viewModel::toggleBeforeAfterFilter,
                 onAspectRatioChange = viewModel::setAspectRatio,
                 onSplitClip = viewModel::splitClipAtPlayhead,
                 onTrimClip = viewModel::trimClip,
                 onDeleteClip = viewModel::deleteClip,
                 onSelectToolTab = viewModel::setActiveToolTab,
-                onLanguageChange = viewModel::regenerateCaptionsForLanguage,
+                onCaptionModeChange = viewModel::setCaptionMode,
+                onRetranscribeAudio = viewModel::retranscribeCurrentVideo,
+                onApplySmartAiStyle = viewModel::applySmartAiCaptionStyle,
                 onApplyCaptionPreset = viewModel::applyCaptionPreset,
                 onUpdateCaptionStyle = viewModel::updateCaptionStyle,
-                onUpdateCaption = viewModel::updateCaptionSegment,
+                onUpdateCaptionFull = viewModel::updateCaptionSegmentFull,
+                onSplitCaptionSegment = viewModel::splitCaptionSegment,
+                onMergeCaptionWithNext = viewModel::mergeCaptionWithNext,
                 onAddCaption = { text, source -> viewModel.addCaptionAtPlayhead(text, source) },
                 onAutoPunctuateCaptions = viewModel::autoPunctuateAllCaptions,
                 onSplitLongCaptions = viewModel::splitLongCaptions,
                 onDeleteCaption = viewModel::deleteCaption,
+                onClearCaptionError = viewModel::clearCaptionError,
                 onPreviewMusic = viewModel::previewMusicTrack,
                 onStopPreview = viewModel::stopSoundPreview,
                 onSelectMusicTrack = viewModel::selectMusicTrack,
@@ -115,8 +121,8 @@ private fun ClipGenApp(
                 onDuckingStrengthChange = viewModel::setDuckingStrength,
                 onDialogueVolumeChange = viewModel::setDialogueVolume,
                 onMusicMasterChange = viewModel::setMusicMasterVolume,
-                onSelectColorPreset = viewModel::selectColorPreset,
-                onUpdateColorGrade = viewModel::updateColorGrade,
+                onSoftFilterEnabledChange = viewModel::setSoftFilterEnabled,
+                onSoftFilterIntensityChange = viewModel::setSoftFilterIntensity,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -129,6 +135,7 @@ private fun ClipGenApp(
                 onUpdateConfig = viewModel::updateExportConfig,
                 onStartExport = viewModel::startVideoExport,
                 onCancelExport = viewModel::cancelVideoExport,
+                onExportSubtitles = viewModel::exportSubtitles,
                 onBack = viewModel::navigateBack,
                 modifier = Modifier
                     .fillMaxSize()

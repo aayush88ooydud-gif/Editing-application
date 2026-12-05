@@ -25,15 +25,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -48,11 +52,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AspectRatioPreset
+import com.example.model.CaptionMode
 import com.example.model.ExportConfig
 import com.example.model.ExportPlatformPreset
 import com.example.model.ExportQuality
 import com.example.model.ExportResolution
 import com.example.model.ExportState
+import com.example.model.SubtitleFileFormat
 import com.example.ui.components.GlassCard
 import com.example.ui.components.GradientActionButton
 import com.example.ui.components.StudioChipBadge
@@ -81,6 +87,7 @@ fun ExportScreen(
     onUpdateConfig: ((ExportConfig) -> ExportConfig) -> Unit,
     onStartExport: () -> Unit,
     onCancelExport: () -> Unit,
+    onExportSubtitles: (SubtitleFileFormat) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -414,9 +421,14 @@ fun ExportScreen(
             // Render Layers Summary & Toggles
             item {
                 GlassCard {
+                    val filterLabel = if (uiState.editor.softFilter.enabled && uiState.editor.softFilter.intensity > 0.01f) {
+                        "Soft Filter: ${(uiState.editor.softFilter.intensity * 100).toInt()}%"
+                    } else {
+                        "Soft Filter: Off"
+                    }
                     StudioSectionHeader(
                         title = "Render Composition Layers",
-                        subtitle = "${uiState.editor.clips.size} clip(s) • ${uiState.editor.captions.size} captions • Color: ${uiState.editor.colorGrade.preset.label}"
+                        subtitle = "${uiState.editor.clips.size} clip(s) • ${uiState.editor.captions.size} captions • $filterLabel"
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -454,6 +466,159 @@ fun ExportScreen(
                             onCheckedChange = { checked -> onUpdateConfig { it.copy(includeAudioMix = checked) } },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = CyanGlow)
                         )
+                    }
+                }
+            }
+
+            // Subtitle Track Language & SRT / WebVTT Export Card
+            item {
+                GlassCard {
+                    StudioSectionHeader(
+                        title = "Subtitle Track & File Export (.SRT / .VTT)",
+                        subtitle = "Choose caption language for MP4 burn-in and downloadable subtitle files"
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(CaptionMode.entries) { mode ->
+                            val selected = config.exportCaptionMode == mode
+                            FilterChip(
+                                selected = selected,
+                                enabled = !isExporting,
+                                onClick = { onUpdateConfig { it.copy(exportCaptionMode = mode) } },
+                                label = {
+                                    Text(mode.shortLabel, style = MaterialTheme.typography.labelMedium)
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ElectricPurple,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = ObsidianElevated,
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = !isExporting,
+                                    selected = selected,
+                                    borderColor = GlassBorder,
+                                    selectedBorderColor = ElectricPurple
+                                ),
+                                modifier = Modifier.testTag("export_caption_mode_${mode.fileTag}")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    val hasCaptions = uiState.editor.captions.isNotEmpty()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onExportSubtitles(SubtitleFileFormat.SRT) },
+                            enabled = hasCaptions && !isExporting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_srt_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = ElectricPurple
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Subtitles,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export .SRT", style = MaterialTheme.typography.labelLarge)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onExportSubtitles(SubtitleFileFormat.VTT) },
+                            enabled = hasCaptions && !isExporting,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("export_vtt_button"),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = NeonViolet
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export .VTT", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
+                    uiState.subtitleExportError?.let { err ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = StudioCrimson
+                        )
+                    }
+
+                    uiState.subtitleExportArtifact?.let { artifact ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StudioEmerald.copy(alpha = 0.12f))
+                                .border(1.dp, StudioEmerald.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Subtitle file exported",
+                                tint = StudioEmerald,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${artifact.format.label} • ${artifact.mode.shortLabel}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Saved to ${artifact.displayPath}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    try {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = artifact.format.mimeType
+                                            putExtra(Intent.EXTRA_STREAM, artifact.shareUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share ${artifact.fileName}")
+                                        )
+                                    } catch (_: Exception) {
+                                    }
+                                },
+                                modifier = Modifier.testTag("share_subtitle_file_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = "Share subtitle file",
+                                    tint = ElectricPurple,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Share", color = ElectricPurple)
+                            }
+                        }
                     }
                 }
             }

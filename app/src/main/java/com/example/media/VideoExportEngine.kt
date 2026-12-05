@@ -5,8 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -35,19 +37,21 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
-import com.example.R
 import com.example.audio.ProceduralSoundEngine
 import com.example.model.AspectRatioPreset
-import com.example.model.CaptionFontOption
+import com.example.model.CaptionAlignment
 import com.example.model.CaptionPosition
 import com.example.model.CaptionSegment
+import com.example.model.CaptionShadowStyle
 import com.example.model.CaptionStyle
+import com.example.model.CaptionVisualEffect
 import com.example.model.ClipSegment
-import com.example.model.ColorGradeSettings
 import com.example.model.ExportConfig
 import com.example.model.ExportState
 import com.example.model.MusicPlacement
+import com.example.model.SoftFilterSettings
 import com.example.model.VideoMetadata
+import com.example.ui.theme.toFontResId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,8 +68,8 @@ import java.util.Locale
 /**
  * Real on-device video rendering and export engine powered by Jetpack Media3 Transformer.
  * Supports multi-clip trim/split sequences, 9:16 / 16:9 / 1:1 presentation scaling up to 1080p,
- * GPU color grading effects, dynamic burned-in animated captions via BitmapOverlay,
- * and mixed SFX + ducked background music WAV composition.
+ * gentle GPU soft-filter diffusion, dynamic burned-in animated captions via BitmapOverlay,
+ * and adaptive ducked background music WAV composition.
  */
 @OptIn(UnstableApi::class)
 class VideoExportEngine(
@@ -104,7 +108,7 @@ class VideoExportEngine(
         captions: List<CaptionSegment>,
         captionStyle: CaptionStyle,
         musicPlacement: MusicPlacement,
-        colorGrade: ColorGradeSettings,
+        softFilter: SoftFilterSettings,
         musicMasterVolume: Float,
         config: ExportConfig
     ) {
@@ -168,35 +172,22 @@ class VideoExportEngine(
                     )
                 )
 
-                if (colorGrade.enabled) {
-                    if (kotlin.math.abs(colorGrade.contrast) > 0.01f) {
-                        videoEffects.add(Contrast(colorGrade.contrast.coerceIn(-0.9f, 0.9f)))
-                    }
-                    if (kotlin.math.abs(colorGrade.saturation) > 0.01f) {
-                        val satDelta = (colorGrade.saturation * 80f).coerceIn(-90f, 90f)
-                        videoEffects.add(
-                            HslAdjustment.Builder()
-                                .adjustSaturation(satDelta)
-                                .build()
-                        )
-                    }
-                    val expFactor = (1f + colorGrade.exposure * 0.6f).coerceIn(0.55f, 1.55f)
-                    val warmShift = colorGrade.warmth * if (colorGrade.preserveSkinTones) 0.14f else 0.22f
-                    val rScale = (expFactor + warmShift).coerceIn(0.4f, 1.8f)
-                    val gScale = (expFactor + warmShift * 0.2f).coerceIn(0.4f, 1.8f)
-                    val bScale = (expFactor - warmShift).coerceIn(0.4f, 1.8f)
-                    if (kotlin.math.abs(rScale - 1f) > 0.01f ||
-                        kotlin.math.abs(gScale - 1f) > 0.01f ||
-                        kotlin.math.abs(bScale - 1f) > 0.01f
-                    ) {
-                        videoEffects.add(
-                            RgbAdjustment.Builder()
-                                .setRedScale(rScale)
-                                .setGreenScale(gScale)
-                                .setBlueScale(bScale)
-                                .build()
-                        )
-                    }
+                if (softFilter.enabled && softFilter.intensity > 0.01f) {
+                    val s = softFilter.intensity.coerceIn(0f, 1f)
+                    // Gentle dreamy soft-filter pass: smooth contrast roll-off, subtle saturation calm, warm-pearl lift
+                    videoEffects.add(Contrast((-0.14f * s).coerceIn(-0.20f, 0f)))
+                    videoEffects.add(
+                        HslAdjustment.Builder()
+                            .adjustSaturation((-10f * s).coerceIn(-16f, 0f))
+                            .build()
+                    )
+                    videoEffects.add(
+                        RgbAdjustment.Builder()
+                            .setRedScale(1f + 0.055f * s)
+                            .setGreenScale(1f + 0.045f * s)
+                            .setBlueScale(1f + 0.035f * s)
+                            .build()
+                    )
                 }
 
                 if (config.burnCaptions && remappedCaptions.isNotEmpty()) {
@@ -378,16 +369,25 @@ class VideoExportEngine(
 
 /**
  * Dynamic Media3 BitmapOverlay that burns synchronized word-highlighted captions directly into
- * exported video frames with zero per-frame allocations when text hasn't changed.
+ * exported video frames with full support for all 19 fonts (plus automatic Devanagari fallback
+ * for Hindi/Marathi), 5 positions + vertical offset + safe zone, alignment, custom outlines,
+ * 5 shadow styles, gradient text, per-word highlight colors, and flash/RGB-split effects.
  */
 @OptIn(UnstableApi::class)
 private class DynamicCaptionBitmapOverlay(
-    context: Context,
+    private val context: Context,
     private val captions: List<CaptionSegment>,
     private val style: CaptionStyle,
     private val videoWidth: Int,
     private val videoHeight: Int
 ) : BitmapOverlay() {
+
+    private data class WordRenderToken(
+        val text: String,
+        val isImportant: Boolean,
+        val customHighlightHex: Long?,
+        val index: Int
+    )
 
     private val bitmap: Bitmap = Bitmap.createBitmap(
         videoWidth.coerceIn(360, 1080),
@@ -397,135 +397,243 @@ private class DynamicCaptionBitmapOverlay(
     private val canvas = Canvas(bitmap)
     private var lastRenderKey: String = "__init__"
 
-    private val typeface: Typeface = try {
-        val fontRes = when (style.font) {
-            CaptionFontOption.SPACE_GROTESK -> R.font.space_grotesk
-            CaptionFontOption.MONTSERRAT -> R.font.montserrat
-            CaptionFontOption.BANGERS -> R.font.bangers
-            CaptionFontOption.PLUS_JAKARTA -> R.font.plus_jakarta_sans
-            CaptionFontOption.JETBRAINS_MONO -> R.font.jetbrains_mono
+    private val typefaceCache = mutableMapOf<Int, Typeface>()
+
+    private fun resolveTypeface(text: String): Typeface {
+        val fontRes = style.font.toFontResId(forText = text)
+        return typefaceCache.getOrPut(fontRes) {
+            try {
+                val base = ResourcesCompat.getFont(context, fontRes) ?: Typeface.DEFAULT_BOLD
+                Typeface.create(base, Typeface.BOLD)
+            } catch (_: Exception) {
+                Typeface.DEFAULT_BOLD
+            }
         }
-        ResourcesCompat.getFont(context, fontRes) ?: Typeface.DEFAULT_BOLD
-    } catch (_: Exception) {
-        Typeface.DEFAULT_BOLD
     }
 
-    private val isDarkText: Boolean = run {
-        val c = style.textColorArgb.toInt()
-        val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
-        lum < 0.45
-    }
+    private val scaleFactor: Float = bitmap.width / 360f
+    private val baseTextSizePx: Float = (style.fontSizeSp * scaleFactor * 0.92f).coerceIn(18f, bitmap.width * 0.14f)
 
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.typeface = Typeface.create(this@DynamicCaptionBitmapOverlay.typeface, Typeface.BOLD)
-        textSize = (this@DynamicCaptionBitmapOverlay.style.fontSizeSp / 360f) * bitmap.width * 0.92f
-        if (!isDarkText) {
-            setShadowLayer(8f, 0f, 3f, Color.argb(210, 0, 0, 0))
-        }
+        val cs = this@DynamicCaptionBitmapOverlay.style
+        textSize = baseTextSizePx
+        letterSpacing = (cs.letterSpacingSp / cs.fontSizeSp.coerceAtLeast(10f)).coerceIn(-0.08f, 0.35f)
+        applyShadowToPaint(this)
+    }
+
+    private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val cs = this@DynamicCaptionBitmapOverlay.style
+        this.style = Paint.Style.STROKE
+        strokeJoin = Paint.Join.ROUND
+        strokeCap = Paint.Cap.ROUND
+        textSize = baseTextSizePx
+        letterSpacing = textPaint.letterSpacing
+        strokeWidth = (cs.outlineWidthDp * scaleFactor * 1.9f).coerceIn(2f, 24f)
+        color = cs.outlineColorArgb.toInt()
+    }
+
+    private val rgbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = baseTextSizePx
+        letterSpacing = textPaint.letterSpacing
     }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = this@DynamicCaptionBitmapOverlay.style.backgroundColorArgb.toInt()
     }
 
-    private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        this.style = Paint.Style.STROKE
-        strokeWidth = (bitmap.width * 0.0045f).coerceAtLeast(2f)
-        color = Color.argb(220, 220, 38, 38)
+    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun applyShadowToPaint(paint: Paint) {
+        val sc = style.shadowColorArgb.toInt()
+        when (style.shadowStyle) {
+            CaptionShadowStyle.NONE -> paint.clearShadowLayer()
+            CaptionShadowStyle.SOFT_DROP -> paint.setShadowLayer(8f * scaleFactor, 0f, 3f * scaleFactor, sc)
+            CaptionShadowStyle.HARD_CINEMA -> paint.setShadowLayer(1.5f * scaleFactor, 3.5f * scaleFactor, 3.5f * scaleFactor, sc)
+            CaptionShadowStyle.DEEP_3D -> paint.setShadowLayer(4f * scaleFactor, 0f, 6f * scaleFactor, sc)
+            CaptionShadowStyle.NEON_BLOOM -> paint.setShadowLayer(14f * scaleFactor, 0f, 0f, style.highlightColorArgb.toInt())
+        }
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val timeMs = presentationTimeUs / 1000L
         val activeCaption = captions.firstOrNull { timeMs in it.startMs..it.endMs }
         val activeWordIdx = activeCaption?.words?.indexOfFirst { timeMs in it.startMs..it.endMs } ?: -1
-        val renderKey = "${activeCaption?.id ?: "none"}:$activeWordIdx"
 
+        // Quantize effect phase to ~50ms buckets so animated flash/RGB effects stay crisp without excess redraws
+        val elapsedInSeg = if (activeCaption != null) (timeMs - activeCaption.startMs).coerceAtLeast(0L) else 0L
+        val effectActive = activeCaption != null &&
+            style.visualEffect != CaptionVisualEffect.NONE &&
+            elapsedInSeg <= style.effectDurationMs.coerceAtLeast(80L)
+        val effectBucket = if (effectActive) (elapsedInSeg / 50L) else -1L
+
+        val renderKey = "${activeCaption?.id ?: "none"}:$activeWordIdx:$effectBucket"
         if (renderKey != lastRenderKey) {
             lastRenderKey = renderKey
             bitmap.eraseColor(Color.TRANSPARENT)
             if (activeCaption != null) {
-                drawCaption(activeCaption, activeWordIdx)
+                val effectProgress = if (effectActive) {
+                    (elapsedInSeg.toFloat() / style.effectDurationMs.coerceAtLeast(80L).toFloat()).coerceIn(0f, 1f)
+                } else 1f
+                drawCaption(activeCaption, activeWordIdx, effectActive, effectProgress)
             }
         }
         return bitmap
     }
 
-    private fun drawCaption(caption: CaptionSegment, activeWordIdx: Int) {
+    private fun drawCaption(
+        caption: CaptionSegment,
+        activeWordIdx: Int,
+        effectActive: Boolean,
+        effectProgress: Float
+    ) {
+        val sampleText = caption.text.ifBlank { caption.words.joinToString(" ") { it.text } }
+        val resolvedTypeface = resolveTypeface(sampleText)
+        textPaint.typeface = resolvedTypeface
+        outlinePaint.typeface = resolvedTypeface
+        rgbPaint.typeface = resolvedTypeface
+
         val words = if (caption.words.isNotEmpty()) {
-            caption.words.map { w ->
+            caption.words.mapIndexed { idx, w ->
                 val txt = if (style.uppercase) w.text.uppercase() else w.text
-                txt to w.isImportant
+                WordRenderToken(
+                    text = txt,
+                    isImportant = w.isImportant,
+                    customHighlightHex = w.customHighlightHex,
+                    index = idx
+                )
             }
         } else {
             val txt = if (style.uppercase) caption.text.uppercase() else caption.text
-            txt.split(" ").filter { it.isNotBlank() }.map { it to false }
+            txt.split(Regex("\\s+")).filter { it.isNotBlank() }.mapIndexed { idx, token ->
+                WordRenderToken(token, false, null, idx)
+            }
         }
         if (words.isEmpty()) return
 
-        val maxLineWidth = bitmap.width * 0.84f
+        val horizontalMargin = if (style.respectSafeZone) bitmap.width * 0.10f else bitmap.width * 0.05f
+        val maxLineWidth = (bitmap.width - horizontalMargin * 2f).coerceAtLeast(bitmap.width * 0.5f)
         val spaceW = textPaint.measureText(" ")
-        val lines = mutableListOf<MutableList<Triple<String, Boolean, Int>>>()
-        var currentLine = mutableListOf<Triple<String, Boolean, Int>>()
+
+        val lines = mutableListOf<MutableList<WordRenderToken>>()
+        var currentLine = mutableListOf<WordRenderToken>()
         var currentWidth = 0f
 
-        words.forEachIndexed { idx, (word, important) ->
-            val w = textPaint.measureText(word)
+        words.forEach { token ->
+            val w = textPaint.measureText(token.text)
             if (currentLine.isNotEmpty() && currentWidth + spaceW + w > maxLineWidth) {
                 lines.add(currentLine)
                 currentLine = mutableListOf()
                 currentWidth = 0f
             }
-            currentLine.add(Triple(word, important, idx))
+            currentLine.add(token)
             currentWidth += w + spaceW
         }
         if (currentLine.isNotEmpty()) lines.add(currentLine)
 
         val fm = textPaint.fontMetrics
-        val lineHeight = (fm.descent - fm.ascent) * 1.25f
+        val lineHeight = (fm.descent - fm.ascent) * style.lineHeightMultiplier.coerceIn(1.0f, 1.65f)
         val totalHeight = lineHeight * lines.size
-        val centerY = when (style.position) {
-            CaptionPosition.TOP -> bitmap.height * 0.16f
-            CaptionPosition.CENTER -> bitmap.height * 0.50f
-            CaptionPosition.BOTTOM -> bitmap.height * 0.80f
-        }
-        val startTop = centerY - totalHeight / 2f
 
-        if (style.showBackgroundPill) {
-            val widest = lines.maxOf { line ->
-                line.sumOf { textPaint.measureText(it.first).toDouble() }.toFloat() +
-                    spaceW * (line.size - 1).coerceAtLeast(0)
-            }
-            val padX = bitmap.width * 0.045f
-            val padY = lineHeight * 0.25f
-            val rect = RectF(
-                (bitmap.width - widest) / 2f - padX,
-                startTop - padY,
-                (bitmap.width + widest) / 2f + padX,
-                startTop + totalHeight + padY
-            )
-            canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
-            if (isDarkText) {
-                canvas.drawRoundRect(rect, 28f, 28f, pillStrokePaint)
+        val baseRatio = when (style.position) {
+            CaptionPosition.TOP -> if (style.respectSafeZone) 0.17f else 0.11f
+            CaptionPosition.UPPER_MID -> 0.32f
+            CaptionPosition.CENTER -> 0.50f
+            CaptionPosition.LOWER_THIRD -> 0.67f
+            CaptionPosition.BOTTOM -> if (style.respectSafeZone) 0.77f else 0.85f
+        }
+        val minRatio = if (style.respectSafeZone) 0.13f else 0.08f
+        val maxRatio = if (style.respectSafeZone) 0.82f else 0.90f
+        val centerY = bitmap.height * (baseRatio + style.verticalOffsetRatio * 0.25f).coerceIn(minRatio, maxRatio)
+        val startTop = (centerY - totalHeight / 2f).coerceIn(bitmap.height * 0.05f, bitmap.height - totalHeight - bitmap.height * 0.05f)
+
+        val lineWidths = lines.map { line ->
+            line.sumOf { textPaint.measureText(it.text).toDouble() }.toFloat() +
+                spaceW * (line.size - 1).coerceAtLeast(0)
+        }
+        val widest = lineWidths.maxOrNull() ?: 0f
+
+        // Optional White Flash / Flash Transition full-frame overlay burst
+        if (effectActive && (style.visualEffect == CaptionVisualEffect.WHITE_FLASH || style.visualEffect == CaptionVisualEffect.FLASH_TRANSITION)) {
+            val flashAlpha = ((1f - effectProgress) * style.effectIntensity * 0.42f * 255f).toInt().coerceIn(0, 140)
+            if (flashAlpha > 2) {
+                flashPaint.color = Color.argb(flashAlpha, 255, 255, 255)
+                canvas.drawRect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat(), flashPaint)
             }
         }
+
+        // Background pill / rounded box
+        if (style.showBackgroundPill || style.visualEffect == CaptionVisualEffect.HIGHLIGHT_BACKGROUND) {
+            val padX = bitmap.width * 0.042f
+            val padY = lineHeight * 0.22f
+            val left = when (style.alignment) {
+                CaptionAlignment.LEFT -> horizontalMargin - padX * 0.6f
+                CaptionAlignment.CENTER -> (bitmap.width - widest) / 2f - padX
+                CaptionAlignment.RIGHT -> (bitmap.width - horizontalMargin - widest) - padX * 0.6f
+            }.coerceAtLeast(bitmap.width * 0.02f)
+            val right = (left + widest + padX * 2f).coerceAtMost(bitmap.width * 0.98f)
+            val rect = RectF(left, startTop - padY, right, startTop + totalHeight + padY)
+            val cornerPx = (style.backgroundCornerRadiusDp * scaleFactor * 1.4f).coerceAtLeast(0f)
+            canvas.drawRoundRect(rect, cornerPx, cornerPx, bgPaint)
+        }
+
+        val useRgbSplit = style.visualEffect == CaptionVisualEffect.RGB_SPLIT ||
+            style.visualEffect == CaptionVisualEffect.GLITCH
+        val rgbOffset = (3.5f * scaleFactor * style.effectIntensity).coerceIn(1.5f, 12f)
 
         lines.forEachIndexed { lineIdx, line ->
-            val lineW = line.sumOf { textPaint.measureText(it.first).toDouble() }.toFloat() +
-                spaceW * (line.size - 1).coerceAtLeast(0)
-            var x = (bitmap.width - lineW) / 2f
+            val lineW = lineWidths[lineIdx]
+            var x = when (style.alignment) {
+                CaptionAlignment.LEFT -> horizontalMargin
+                CaptionAlignment.CENTER -> (bitmap.width - lineW) / 2f
+                CaptionAlignment.RIGHT -> bitmap.width - horizontalMargin - lineW
+            }
             val baseline = startTop + (lineIdx * lineHeight) - fm.ascent
 
-            line.forEach { (word, important, wordIdx) ->
-                val isActive = wordIdx == activeWordIdx
-                textPaint.color = if (isActive || important) {
-                    style.highlightColorArgb.toInt()
-                } else {
-                    style.textColorArgb.toInt()
+            line.forEach { token ->
+                val wordW = textPaint.measureText(token.text)
+                val isActive = token.index == activeWordIdx
+
+                // RGB split chromatic channels behind main word
+                if (useRgbSplit) {
+                    rgbPaint.color = Color.argb(175, 255, 45, 85)
+                    canvas.drawText(token.text, x - rgbOffset, baseline, rgbPaint)
+                    rgbPaint.color = Color.argb(175, 0, 229, 255)
+                    canvas.drawText(token.text, x + rgbOffset, baseline, rgbPaint)
                 }
-                canvas.drawText(word, x, baseline, textPaint)
-                x += textPaint.measureText(word) + spaceW
+
+                // Outline stroke pass
+                if (style.outlineEnabled && style.outlineWidthDp > 0.1f) {
+                    canvas.drawText(token.text, x, baseline, outlinePaint)
+                }
+
+                // Fill color or gradient shader
+                val explicitHex = token.customHighlightHex
+                if (explicitHex != null) {
+                    textPaint.shader = null
+                    textPaint.color = explicitHex.toInt()
+                } else if (isActive || token.isImportant) {
+                    textPaint.shader = null
+                    textPaint.color = style.highlightColorArgb.toInt()
+                } else if (style.useGradientText || style.visualEffect == CaptionVisualEffect.GRADIENT_TEXT) {
+                    textPaint.shader = LinearGradient(
+                        x,
+                        baseline + fm.ascent,
+                        x + wordW.coerceAtLeast(1f),
+                        baseline + fm.descent,
+                        style.textColorArgb.toInt(),
+                        style.gradientEndColorArgb.toInt(),
+                        Shader.TileMode.CLAMP
+                    )
+                } else {
+                    textPaint.shader = null
+                    textPaint.color = style.textColorArgb.toInt()
+                }
+
+                canvas.drawText(token.text, x, baseline, textPaint)
+                x += wordW + spaceW
             }
         }
+        textPaint.shader = null
     }
 
     override fun release() {

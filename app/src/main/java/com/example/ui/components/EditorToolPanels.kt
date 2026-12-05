@@ -70,9 +70,8 @@ import com.example.model.CaptionLanguage
 import com.example.model.CaptionPosition
 import com.example.model.CaptionSegment
 import com.example.model.CaptionStyle
-import com.example.model.ColorGradePreset
-import com.example.model.ColorGradeSettings
 import com.example.model.MusicTrackAsset
+import com.example.model.SoftFilterSettings
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricPurple
@@ -158,498 +157,6 @@ fun AiInsightsPanel(
                 )
             }
         }
-    }
-}
-
-@Composable
-fun CaptionsEditorPanel(
-    uiState: ClipGenUiState,
-    onLanguageChange: (CaptionLanguage) -> Unit,
-    onApplyPreset: (CaptionStyle) -> Unit,
-    onUpdateStyle: ((CaptionStyle) -> CaptionStyle) -> Unit,
-    onUpdateCaption: (String, String, Long, Long, Set<String>) -> Unit,
-    onAddCaption: (String, String?) -> Unit,
-    onAutoPunctuateAll: () -> Unit,
-    onSplitLongCaptions: () -> Unit,
-    onDeleteCaption: (String) -> Unit,
-    onSeekToMs: (Long) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val style = uiState.editor.captionStyle
-    var editingCaption by remember { mutableStateOf<CaptionSegment?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
-    var speechNotice by remember { mutableStateOf<String?>(null) }
-
-    val speechRecognizerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val spoken = matches?.firstOrNull()?.trim().orEmpty()
-            if (spoken.isNotBlank()) {
-                speechNotice = null
-                onAddCaption(spoken, "English Voice")
-            }
-        }
-    }
-
-    val launchVoiceAutoCaption: () -> Unit = {
-        val localeTag = when (uiState.selectedLanguage) {
-            CaptionLanguage.HINDI, CaptionLanguage.HINGLISH -> "hi-IN"
-            CaptionLanguage.SPANISH -> "es-ES"
-            CaptionLanguage.FRENCH -> "fr-FR"
-            CaptionLanguage.JAPANESE -> "ja-JP"
-            CaptionLanguage.ENGLISH, CaptionLanguage.AUTO_DETECT -> "en-US"
-        }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak in ${uiState.selectedLanguage.displayName} to auto-caption at playhead")
-        }
-        try {
-            speechNotice = null
-            speechRecognizerLauncher.launch(intent)
-        } catch (_: ActivityNotFoundException) {
-            speechNotice = "On-device speech recognizer is unavailable here. Use Auto-Gen or Add manually."
-        }
-    }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        GlassCard {
-            StudioSectionHeader(
-                title = "English & Multilingual Captions",
-                subtitle = "${uiState.editor.captions.size} speech-synced lines • Smart grammar & word timing",
-                trailing = {
-                    Surface(
-                        onClick = { showAddDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        color = ElectricPurple,
-                        border = BorderStroke(1.dp, ElectricPurple),
-                        modifier = Modifier.testTag("add_caption_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Add", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                        }
-                    }
-                }
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Primary Auto-Caption Controls: Voice Dictation + Auto-Gen
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                GradientActionButton(
-                    text = "Voice Auto-Caption",
-                    icon = Icons.Rounded.Mic,
-                    onClick = launchVoiceAutoCaption,
-                    modifier = Modifier.weight(1f),
-                    testTag = "voice_auto_caption_button"
-                )
-                Surface(
-                    onClick = { onLanguageChange(uiState.selectedLanguage) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = ObsidianElevated,
-                    border = BorderStroke(1.dp, ElectricPurple.copy(alpha = 0.55f)),
-                    modifier = Modifier.testTag("auto_generate_captions_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Auto-Gen", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // English Caption Enhancement Actions: Polish English & Split Short-Form Lines
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    onClick = onAutoPunctuateAll,
-                    shape = RoundedCornerShape(10.dp),
-                    color = ObsidianElevated,
-                    border = BorderStroke(1.dp, GlassBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("auto_punctuate_captions_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Polish English", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-                Surface(
-                    onClick = onSplitLongCaptions,
-                    shape = RoundedCornerShape(10.dp),
-                    color = ObsidianElevated,
-                    border = BorderStroke(1.dp, GlassBorder),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("split_long_captions_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(Icons.Rounded.ShortText, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text("Split 5-Word Lines", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    }
-                }
-            }
-
-            if (speechNotice != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = speechNotice ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StudioAmber
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text("Spoken Language", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CaptionLanguage.entries) { lang ->
-                    val selected = uiState.selectedLanguage == lang
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onLanguageChange(lang) },
-                        label = { Text(lang.displayName, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricBlue,
-                            selectedLabelColor = Color.White,
-                            containerColor = ObsidianElevated,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = GlassBorder,
-                            selectedBorderColor = ElectricBlue
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text("Caption Style Presets", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(SoundCatalog.captionStylePresets) { preset ->
-                    val selected = style.presetName == preset.presetName
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onApplyPreset(preset) },
-                        label = { Text(preset.presetName, style = MaterialTheme.typography.labelMedium) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricPurple,
-                            selectedLabelColor = Color.White,
-                            containerColor = ObsidianElevated,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = GlassBorder,
-                            selectedBorderColor = ElectricPurple
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text("Font, Animation & Position", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
-            Spacer(modifier = Modifier.height(6.dp))
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CaptionFontOption.entries) { fontOpt ->
-                    val selected = style.font == fontOpt
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onUpdateStyle { it.copy(font = fontOpt, presetName = "Custom") } },
-                        label = { Text(fontOpt.label, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CyanGlow,
-                            selectedLabelColor = Color.White,
-                            containerColor = ObsidianElevated,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = GlassBorder,
-                            selectedBorderColor = CyanGlow
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(CaptionAnimation.entries) { anim ->
-                    val selected = style.animation == anim
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onUpdateStyle { it.copy(animation = anim, presetName = "Custom") } },
-                        label = { Text(anim.label, style = MaterialTheme.typography.labelSmall) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = NeonViolet,
-                            selectedLabelColor = Color.White,
-                            containerColor = ObsidianElevated,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = GlassBorder,
-                            selectedBorderColor = NeonViolet
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CaptionPosition.entries.forEach { pos ->
-                    val selected = style.position == pos
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onUpdateStyle { it.copy(position = pos) } },
-                        label = { Text(pos.label, style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.weight(1f),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricBlue,
-                            selectedLabelColor = Color.White,
-                            containerColor = ObsidianElevated,
-                            labelColor = TextPrimary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = GlassBorder,
-                            selectedBorderColor = ElectricBlue
-                        )
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = style.showBackgroundPill,
-                    onClick = { onUpdateStyle { it.copy(showBackgroundPill = !it.showBackgroundPill, presetName = "Custom") } },
-                    label = { Text("Background Pill", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ElectricPurple,
-                        selectedLabelColor = Color.White,
-                        containerColor = ObsidianElevated,
-                        labelColor = TextPrimary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = style.showBackgroundPill,
-                        borderColor = GlassBorder,
-                        selectedBorderColor = ElectricPurple
-                    )
-                )
-                FilterChip(
-                    selected = style.uppercase,
-                    onClick = { onUpdateStyle { it.copy(uppercase = !it.uppercase, presetName = "Custom") } },
-                    label = { Text("ALL CAPS", style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = NeonViolet,
-                        selectedLabelColor = Color.White,
-                        containerColor = ObsidianElevated,
-                        labelColor = TextPrimary
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = style.uppercase,
-                        borderColor = GlassBorder,
-                        selectedBorderColor = NeonViolet
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Highlight Accent", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val palette = listOf(0xFFEF4444, 0xFFDC2626, 0xFFFACC15, 0xFFFFFFFF, 0xFF34D399, 0xFF38BDF8)
-                    palette.forEach { hex ->
-                        val active = style.highlightColorArgb == hex
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(
-                                    width = if (active) 2.5.dp else 1.dp,
-                                    color = if (active) TextPrimary else GlassBorder,
-                                    shape = CircleShape
-                                )
-                                .clickable { onUpdateStyle { it.copy(highlightColorArgb = hex, presetName = "Custom") } }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-            LabeledSlider(
-                label = "Text Size (${style.fontSizeSp.toInt()}sp)",
-                value = style.fontSizeSp,
-                range = 14f..32f,
-                onValueChange = { v -> onUpdateStyle { it.copy(fontSizeSp = v) } }
-            )
-        }
-
-        // Editable Caption Segments List
-        uiState.editor.captions.forEach { cap ->
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSeekToMs(cap.startMs) },
-                cornerRadius = 14.dp,
-                contentPadding = PaddingValues(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "${formatTimecode(cap.startMs)} → ${formatTimecode(cap.endMs)} • ${cap.detectedLanguage}",
-                            fontFamily = JetBrainsMonoFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CyanGlow
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = cap.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextPrimary
-                        )
-                    }
-                    IconButton(onClick = { editingCaption = cap }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit caption", tint = NeonViolet)
-                    }
-                    IconButton(onClick = { onDeleteCaption(cap.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete caption", tint = StudioCrimson)
-                    }
-                }
-            }
-        }
-    }
-
-    // Edit Caption Dialog
-    editingCaption?.let { cap ->
-        var textInput by remember(cap.id) { mutableStateOf(cap.text) }
-        var highlightInput by remember(cap.id) {
-            mutableStateOf(cap.words.filter { it.isImportant }.joinToString(", ") { it.text.trim(',', '.', '!', '?') })
-        }
-        AlertDialog(
-            onDismissRequest = { editingCaption = null },
-            containerColor = ObsidianSurface,
-            title = { Text("Edit Caption Line", color = TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = textInput,
-                        onValueChange = { textInput = it },
-                        label = { Text("Subtitle Text") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = highlightInput,
-                        onValueChange = { highlightInput = it },
-                        label = { Text("Highlighted Words (comma separated)") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val keywords = highlightInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                        onUpdateCaption(cap.id, textInput, cap.startMs, cap.endMs, keywords)
-                        editingCaption = null
-                    }
-                ) { Text("Save", color = CyanGlow) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingCaption = null }) { Text("Cancel", color = TextSecondary) }
-            }
-        )
-    }
-
-    if (showAddDialog) {
-        var newText by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddDialog = false },
-            containerColor = ObsidianSurface,
-            title = { Text("Add English Caption at Playhead", color = TextPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = newText,
-                    onValueChange = { newText = it },
-                    label = { Text("Type English or multilingual subtitle") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (newText.isNotBlank()) {
-                            onAddCaption(newText, null)
-                            showAddDialog = false
-                        }
-                    }
-                ) { Text("Add", color = CyanGlow) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel", color = TextSecondary) }
-            }
-        )
     }
 }
 
@@ -781,25 +288,25 @@ fun MusicAndMixPanel(
 }
 
 @Composable
-fun ColorGradeEditorPanel(
-    colorGrade: ColorGradeSettings,
-    showBeforeColor: Boolean,
-    onSelectPreset: (ColorGradePreset) -> Unit,
-    onUpdateGrade: ((ColorGradeSettings) -> ColorGradeSettings) -> Unit,
+fun SoftFilterEditorPanel(
+    softFilter: SoftFilterSettings,
+    showBeforeFilter: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onIntensityChange: (Float) -> Unit,
     onToggleBeforeAfter: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     GlassCard(modifier = modifier.fillMaxWidth()) {
         StudioSectionHeader(
-            title = "AI Cinematic Color Grading",
-            subtitle = "Real-time preview + hardware Media3 export shaders",
+            title = "Soft Filter",
+            subtitle = "Gentle dreamy softness & smooth highlight glow",
             trailing = {
                 Surface(
                     onClick = onToggleBeforeAfter,
                     shape = RoundedCornerShape(10.dp),
-                    color = if (showBeforeColor) StudioAmber.copy(alpha = 0.24f) else ObsidianElevated,
-                    border = BorderStroke(1.dp, if (showBeforeColor) StudioAmber else CyanGlow.copy(alpha = 0.5f)),
-                    modifier = Modifier.testTag("color_before_after_button")
+                    color = if (showBeforeFilter) StudioAmber.copy(alpha = 0.24f) else ObsidianElevated,
+                    border = BorderStroke(1.dp, if (showBeforeFilter) StudioAmber else CyanGlow.copy(alpha = 0.5f)),
+                    modifier = Modifier.testTag("filter_before_after_button")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -808,12 +315,12 @@ fun ColorGradeEditorPanel(
                         Icon(
                             imageVector = Icons.Rounded.Compare,
                             contentDescription = "Before and After compare",
-                            tint = if (showBeforeColor) StudioAmber else CyanGlow,
+                            tint = if (showBeforeFilter) StudioAmber else CyanGlow,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (showBeforeColor) "Original" else "Before/After",
+                            text = if (showBeforeFilter) "Original" else "Before/After",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextPrimary
                         )
@@ -822,14 +329,39 @@ fun ColorGradeEditorPanel(
             }
         )
 
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Enable Soft Filter", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text("Smooths harsh edges for a soft, flattering finish", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            }
+            Switch(
+                checked = softFilter.enabled,
+                onCheckedChange = onEnabledChange,
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ElectricPurple),
+                modifier = Modifier.testTag("soft_filter_toggle")
+            )
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(ColorGradePreset.entries) { preset ->
-                val selected = colorGrade.preset == preset && colorGrade.enabled
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val quickLevels = listOf("Light" to 0.25f, "Balanced" to 0.50f, "Dreamy" to 0.80f)
+            quickLevels.forEach { (label, level) ->
+                val selected = softFilter.enabled && kotlin.math.abs(softFilter.intensity - level) < 0.06f
                 FilterChip(
                     selected = selected,
-                    onClick = { onSelectPreset(preset) },
-                    label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
+                    onClick = { onIntensityChange(level) },
+                    label = { Text("$label ${(level * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.weight(1f),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ElectricPurple,
                         selectedLabelColor = Color.White,
@@ -847,46 +379,13 @@ fun ColorGradeEditorPanel(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
-        LabeledSlider(
-            label = "Exposure (${String.format("%+.2f", colorGrade.exposure)})",
-            value = colorGrade.exposure,
-            range = -0.4f..0.4f,
-            onValueChange = { v -> onUpdateGrade { it.copy(exposure = v, enabled = true) } }
-        )
-        LabeledSlider(
-            label = "Contrast (${String.format("%+.2f", colorGrade.contrast)})",
-            value = colorGrade.contrast,
-            range = -0.5f..0.5f,
-            onValueChange = { v -> onUpdateGrade { it.copy(contrast = v, enabled = true) } }
-        )
-        LabeledSlider(
-            label = "Saturation (${String.format("%+.2f", colorGrade.saturation)})",
-            value = colorGrade.saturation,
-            range = -0.6f..0.6f,
-            onValueChange = { v -> onUpdateGrade { it.copy(saturation = v, enabled = true) } }
-        )
-        LabeledSlider(
-            label = "White Balance / Warmth (${String.format("%+.2f", colorGrade.warmth)})",
-            value = colorGrade.warmth,
-            range = -0.5f..0.5f,
-            onValueChange = { v -> onUpdateGrade { it.copy(warmth = v, enabled = true) } }
-        )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Preserve Natural Skin Tones", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Text("Limits extreme warmth shift on faces during export", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-            }
-            Switch(
-                checked = colorGrade.preserveSkinTones,
-                onCheckedChange = { checked -> onUpdateGrade { it.copy(preserveSkinTones = checked) } },
-                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = NeonViolet)
-            )
-        }
+        LabeledSlider(
+            label = "Softness Intensity (${(softFilter.intensity * 100).toInt()}%)",
+            value = softFilter.intensity,
+            range = 0f..1f,
+            onValueChange = onIntensityChange
+        )
     }
 }
 

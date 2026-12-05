@@ -1,24 +1,33 @@
 package com.example.ai
 
+import android.content.Context
+import android.util.Log
+import com.example.audio.CaptionPresetsCatalog
 import com.example.audio.SoundCatalog
+import com.example.media.NoAudioTrackException
+import com.example.media.VideoAudioExtractor
 import com.example.model.AiEditPlan
 import com.example.model.AnalysisProgress
 import com.example.model.CaptionLanguage
+import com.example.model.CaptionMode
 import com.example.model.CaptionSegment
-import com.example.model.ColorGradePreset
-import com.example.model.ColorGradeSettings
 import com.example.model.MusicMood
 import com.example.model.MusicPlacement
 import com.example.model.SceneEmotion
 import com.example.model.SceneSegment
+import com.example.model.SoftFilterSettings
 import com.example.model.VideoMetadata
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+
+private const val TAG = "AiVideoAnalysisRepo"
 
 /**
  * Single AI boundary for ClipGen AI Pro.
- * Handles video scene dynamics, speech-aligned English & multilingual captions,
- * adaptive background music selection, and scene color grading.
+ * Processes actual uploaded video audio via Firebase AI Logic (Gemini) for faithful multilingual
+ * speech-to-text, context-aware translation, smart caption styling, and scene pacing.
  */
 interface AiVideoAnalysisRepository {
     val isCloudAiConnected: Boolean
@@ -27,30 +36,43 @@ interface AiVideoAnalysisRepository {
     suspend fun analyzeVideo(
         metadata: VideoMetadata,
         preferredLanguage: CaptionLanguage,
+        captionMode: CaptionMode,
         onProgress: (AnalysisProgress) -> Unit
     ): AiEditPlan
 
-    suspend fun generateCaptions(
+    suspend fun transcribeVideoAudio(
         metadata: VideoMetadata,
-        language: CaptionLanguage
+        preferredLanguage: CaptionLanguage,
+        captionMode: CaptionMode,
+        onProgress: (String, Float) -> Unit = { _, _ -> }
+    ): TranscriptionResult
+
+    suspend fun syncTranslations(
+        segments: List<CaptionSegment>,
+        activeMode: CaptionMode
     ): List<CaptionSegment>
 }
 
 /**
- * On-device energy- and speech-activity-driven video analysis implementation.
- * Uses the video's REAL duration, REAL extracted audio waveform peaks, and REAL speech bursts
- * to assemble synchronized captions, adaptive music ducking, and color grades immediately.
+ * Production Gemini multimodal implementation backed by Firebase AI Logic.
+ * Never generates fake or random captions — extracts actual audio from the uploaded video,
+ * transcribes every spoken word faithfully, translates contextually (English default),
+ * and surfaces real errors if audio is missing or transcription fails.
  */
-class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
+class GeminiAiVideoAnalysisRepository(
+    private val context: Context,
+    private val captionEngine: GeminiCaptionEngine = GeminiCaptionEngine()
+) : AiVideoAnalysisRepository {
 
-    override val isCloudAiConnected: Boolean = false
+    override val isCloudAiConnected: Boolean = true
 
     override val statusNotice: String =
-        "Smart On-Device Studio — Speech-paced English captions & waveform analysis ready. Tap Voice Caption to transcribe live audio."
+        "Gemini AI Audio Captions Active — Transcribes real speech (Hindi, Marathi, English, Hinglish) with word-level timing & auto English translation."
 
     override suspend fun analyzeVideo(
         metadata: VideoMetadata,
         preferredLanguage: CaptionLanguage,
+        captionMode: CaptionMode,
         onProgress: (AnalysisProgress) -> Unit
     ): AiEditPlan = withContext(Dispatchers.Default) {
         val duration = metadata.durationMs.coerceAtLeast(1500L)
@@ -59,34 +81,70 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
             AnalysisProgress(
                 stepIndex = 2,
                 totalSteps = 5,
-                stepTitle = "Analyzing Scenes & Pacing",
-                detail = "Scanning audio dynamics and highlight beats across ${formatSec(duration)}...",
-                fraction = 0.35f
+                stepTitle = "Analyzing Audio & Extracting Speech",
+                detail = "Decoding real audio track across ${formatSec(duration)}...",
+                fraction = 0.28f
             )
         )
         val scenes = buildWaveformDrivenScenes(metadata)
-        val dominantEmotion = scenes.maxByOrNull { it.highlightScore }?.emotion ?: SceneEmotion.ACTION_EXCITEMENT
 
-        onProgress(
-            AnalysisProgress(
-                stepIndex = 3,
-                totalSteps = 5,
-                stepTitle = "Building Synchronized Captions",
-                detail = "Aligning word-by-word timing & smart emphasis (${preferredLanguage.displayName})...",
-                fraction = 0.62f
+        // Step 3: Real Audio Extraction + Gemini Multimodal Speech Recognition & Translation
+        var transcriptionResult: TranscriptionResult? = null
+        var transcriptionWarning: String? = null
+
+        try {
+            transcriptionResult = transcribeVideoAudio(
+                metadata = metadata,
+                preferredLanguage = preferredLanguage,
+                captionMode = captionMode
+            ) { detail, subFrac ->
+                onProgress(
+                    AnalysisProgress(
+                        stepIndex = 3,
+                        totalSteps = 5,
+                        stepTitle = "AI Speech Recognition & Translation",
+                        detail = detail,
+                        fraction = (0.34f + subFrac * 0.42f).coerceIn(0.34f, 0.76f)
+                    )
+                )
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (noAudio: NoAudioTrackException) {
+            Log.w(TAG, "No audible speech track in video", noAudio)
+            transcriptionWarning = noAudio.message
+                ?: "No audible speech was found in this video's audio track."
+        } catch (timeout: TimeoutCancellationException) {
+            Log.e(TAG, "Gemini audio transcription timed out", timeout)
+            throw IllegalStateException(
+                "AI speech transcription timed out. Check your internet connection and retry."
             )
-        )
-        val captions = generateCaptionsForScenes(metadata, preferredLanguage, scenes)
-        val detectedLang = captions.firstOrNull()?.detectedLanguage ?: "English"
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini audio transcription failed", e)
+            throw IllegalStateException(
+                "AI caption transcription failed: ${e.localizedMessage ?: "Please check connection and retry."}"
+            )
+        }
+
+        val captions = transcriptionResult?.segments ?: emptyList()
+        val detectedLang = transcriptionResult?.detectedPrimaryLanguage
+            ?: if (transcriptionWarning != null) "No Speech Detected" else "English"
+        val dominantEmotion = transcriptionResult?.dominantEmotion
+            ?: scenes.maxByOrNull { it.highlightScore }?.emotion
+            ?: SceneEmotion.NEUTRAL
 
         onProgress(
             AnalysisProgress(
                 stepIndex = 4,
                 totalSteps = 5,
-                stepTitle = "Matching Adaptive Background Music",
-                detail = "Aligning music loop and dialogue ducking envelope...",
-                fraction = 0.82f
+                stepTitle = "Smart AI Caption Styling & Music",
+                detail = "Applying content-matched caption preset & adaptive speech ducking...",
+                fraction = 0.86f
             )
+        )
+        val (recommendedStyle, styleReason) = CaptionPresetsCatalog.smartRecommendStyle(
+            emotion = dominantEmotion,
+            suggestedPresetName = transcriptionResult?.suggestedPresetName
         )
         val musicPlacement = selectAdaptiveMusic(dominantEmotion, scenes, metadata)
 
@@ -94,99 +152,82 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
             AnalysisProgress(
                 stepIndex = 5,
                 totalSteps = 5,
-                stepTitle = "Applying Scene Color Grading",
-                detail = "Calibrating contrast, skin-tone protection, and cinematic balance...",
+                stepTitle = "Applying Soft Filter",
+                detail = "Finalizing studio timeline with soft finish...",
                 fraction = 1.0f
             )
         )
-        val colorGrade = recommendColorGrade(dominantEmotion)
+        val softFilter = recommendSoftFilter(dominantEmotion)
+
+        val unclearCount = captions.sumOf { seg -> seg.originalWords.count { it.isUnclear } }
+        val statusMsg = when {
+            transcriptionWarning != null -> transcriptionWarning
+            captions.isEmpty() -> "Audio analyzed — no spoken words were detected. Use Voice Dictation or Add Caption to insert subtitles manually."
+            unclearCount > 0 -> "Transcribed ${captions.size} lines ($detectedLang -> ${captionMode.shortLabel}). $unclearCount unclear word(s) flagged in amber for review."
+            else -> "Transcribed ${captions.size} accurate lines ($detectedLang -> ${captionMode.shortLabel}) with word-level sync."
+        }
 
         AiEditPlan(
             detectedLanguage = detectedLang,
             overallMood = dominantEmotion,
-            summary = "Smart studio plan aligned to your ${formatSec(duration)} clip " +
-                "(${scenes.size} detected scenes, ${captions.size} synchronized ${detectedLang} caption blocks, adaptive music ducking).",
+            summary = if (captions.isNotEmpty()) {
+                "Analyzed ${formatSec(duration)} clip: detected $detectedLang speech (${captions.size} timed caption blocks, ${dominantEmotion.label} tone). $styleReason"
+            } else {
+                statusMsg
+            },
             scenes = scenes,
             captions = captions,
             musicPlacement = musicPlacement,
-            recommendedColorGrade = colorGrade,
-            isPlaceholderAi = true,
-            aiStatusNotice = statusNotice
+            recommendedSoftFilter = softFilter,
+            recommendedCaptionStyle = recommendedStyle,
+            smartStyleReason = styleReason,
+            isPlaceholderAi = false,
+            aiStatusNotice = statusMsg
         )
     }
 
-    override suspend fun generateCaptions(
+    override suspend fun transcribeVideoAudio(
         metadata: VideoMetadata,
-        language: CaptionLanguage
-    ): List<CaptionSegment> = withContext(Dispatchers.Default) {
-        val scenes = buildWaveformDrivenScenes(metadata)
-        generateCaptionsForScenes(metadata, language, scenes)
-    }
-
-    private fun generateCaptionsForScenes(
-        metadata: VideoMetadata,
-        language: CaptionLanguage,
-        scenes: List<SceneSegment>
-    ): List<CaptionSegment> {
-        if (language == CaptionLanguage.ENGLISH || language == CaptionLanguage.AUTO_DETECT) {
-            return EnglishCaptionProcessor.generateSpeechSyncedEnglishCaptions(metadata, scenes)
+        preferredLanguage: CaptionLanguage,
+        captionMode: CaptionMode,
+        onProgress: (String, Float) -> Unit
+    ): TranscriptionResult {
+        if (!metadata.hasAudio) {
+            throw NoAudioTrackException("This video has no audio track. Add captions manually or use Voice Dictation.")
+        }
+        onProgress("Decoding uploaded video audio into 16kHz speech stream...", 0.12f)
+        val chunks = VideoAudioExtractor.extractWavChunks(
+            context = context,
+            uri = metadata.uri
+        ) { detail, frac ->
+            onProgress(detail, (0.12f + frac * 0.28f).coerceIn(0.12f, 0.40f))
         }
 
-        val duration = metadata.durationMs.coerceAtLeast(1500L)
-        val (langLabel, lines) = when (language) {
-            CaptionLanguage.HINDI -> "Hindi" to listOf(
-                "आज की यह क्लिप कमाल की है!",
-                "ध्यान से देखिए आगे क्या होता है।",
-                "यही वो सबसे जबरदस्त मोमेंट है!",
-                "ऐसी और वीडियो के लिए फॉलो करें।"
-            )
-            CaptionLanguage.HINGLISH -> "Hinglish" to listOf(
-                "Bhai ye moment bilkul next level hai!",
-                "Wait karo, asli twist abhi aane wala hai.",
-                "Dekha? Timing aur editing ka magic!",
-                "Comment mein batao aapko kaisa laga."
-            )
-            CaptionLanguage.SPANISH -> "Español" to listOf(
-                "¡Mira este momento increíble en acción!",
-                "Espera el giro dramático justo aquí.",
-                "El ritmo y el color lo cambian todo.",
-                "Guarda este clip y compártelo ahora."
-            )
-            CaptionLanguage.FRENCH -> "Français" to listOf(
-                "Regardez ce moment fort incroyable !",
-                "Attendez la montée de tension ici.",
-                "Le montage et le rythme font la différence.",
-                "Abonnez-vous pour plus de créations."
-            )
-            CaptionLanguage.JAPANESE -> "日本語" to listOf(
-                "このハイライトシーンに注目してください！",
-                "ここから一気に盛り上がります。",
-                "完璧なタイミングと映像演出！",
-                "いいねとフォローをお願いします。"
-            )
-            else -> return EnglishCaptionProcessor.generateSpeechSyncedEnglishCaptions(metadata, scenes)
+        val hint = when (preferredLanguage) {
+            CaptionLanguage.AUTO_DETECT -> "Auto-detect Hindi, Marathi, English, and Hinglish (preserve code-switching)"
+            CaptionLanguage.ENGLISH -> "Primary English (still detect Hindi/Marathi/Hinglish code-switching if spoken)"
+            CaptionLanguage.HINDI -> "Primary Hindi / Hinglish"
+            CaptionLanguage.MARATHI -> "Primary Marathi / Hindi / English"
+            CaptionLanguage.HINGLISH -> "Primary Hinglish (Hindi-English mixed speech)"
         }
 
-        val segmentCount = when {
-            duration < 5_000L -> 2
-            duration < 12_000L -> 3
-            else -> 4
-        }
-        val activeLines = lines.take(segmentCount)
-        val slotMs = (duration - 400L).coerceAtLeast(1000L) / activeLines.size
-
-        return activeLines.mapIndexed { idx, lineText ->
-            val start = 200L + idx * slotMs
-            val end = (start + slotMs - 140L).coerceAtMost(duration)
-            CaptionSegment(
-                startMs = start,
-                endMs = end,
-                text = lineText,
-                detectedLanguage = langLabel,
-                words = EnglishCaptionProcessor.buildTimedCaptionWords(lineText, start, end)
+        return captionEngine.transcribeAudioChunks(
+            chunks = chunks,
+            activeMode = captionMode,
+            languageHint = hint
+        ) { chunkNum, totalChunks ->
+            val frac = 0.42f + (chunkNum.toFloat() / totalChunks.coerceAtLeast(1).toFloat()) * 0.56f
+            onProgress(
+                "Gemini AI transcribing & translating audio chunk $chunkNum/$totalChunks...",
+                frac.coerceIn(0.42f, 0.98f)
             )
         }
     }
+
+    override suspend fun syncTranslations(
+        segments: List<CaptionSegment>,
+        activeMode: CaptionMode
+    ): List<CaptionSegment> = captionEngine.syncTranslationsForSegments(segments, activeMode)
 
     private fun buildWaveformDrivenScenes(metadata: VideoMetadata): List<SceneSegment> {
         val duration = metadata.durationMs.coerceAtLeast(1500L)
@@ -219,16 +260,16 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
                 avg < 0.28f -> SceneEmotion.SUSPENSE
                 avg > 0.58f -> SceneEmotion.FUNNY
                 idx == sceneCount - 1 -> SceneEmotion.SAD_EMOTIONAL
-                else -> SceneEmotion.SCARY_TENSION
+                else -> SceneEmotion.NEUTRAL
             }
             val summary = when (emotion) {
                 SceneEmotion.ACTION_EXCITEMENT -> "High-energy opening hook (peak ${(maxPeak * 100).toInt()}%)"
-                SceneEmotion.DRAMATIC -> "Peak highlight beat detected from audio dynamics"
-                SceneEmotion.SUSPENSE -> "Quieter build-up section ideal for tight pacing"
-                SceneEmotion.FUNNY -> "Lively expressive cadence suitable for snappy cuts"
-                SceneEmotion.SAD_EMOTIONAL -> "Reflective closing cadence with softer room tone"
+                SceneEmotion.DRAMATIC -> "Peak vocal highlight beat detected"
+                SceneEmotion.SUSPENSE -> "Quieter build-up section with focused dialogue"
+                SceneEmotion.FUNNY -> "Expressive lively speech cadence"
+                SceneEmotion.SAD_EMOTIONAL -> "Reflective closing cadence"
                 SceneEmotion.SCARY_TENSION -> "Sharp contrast transition with rising intensity"
-                SceneEmotion.NEUTRAL -> "Balanced pacing segment"
+                SceneEmotion.NEUTRAL -> "Balanced speech segment"
             }
             SceneSegment(
                 startMs = start,
@@ -277,27 +318,17 @@ class PlaceholderAiVideoAnalysisRepository : AiVideoAnalysisRepository {
         )
     }
 
-    private fun recommendColorGrade(emotion: SceneEmotion): ColorGradeSettings {
-        val preset = when (emotion) {
-            SceneEmotion.FUNNY, SceneEmotion.ACTION_EXCITEMENT -> ColorGradePreset.VIBRANT_SHORTS
-            SceneEmotion.DRAMATIC -> ColorGradePreset.CINEMATIC_TEAL_ORANGE
-            SceneEmotion.SAD_EMOTIONAL -> ColorGradePreset.WARM_GOLDEN
-            SceneEmotion.SUSPENSE, SceneEmotion.SCARY_TENSION -> ColorGradePreset.MOODY_NOIR
-            SceneEmotion.NEUTRAL -> ColorGradePreset.NATURAL
+    private fun recommendSoftFilter(emotion: SceneEmotion): SoftFilterSettings {
+        val defaultStrength = when (emotion) {
+            SceneEmotion.SAD_EMOTIONAL -> 0.55f
+            SceneEmotion.DRAMATIC, SceneEmotion.SUSPENSE -> 0.48f
+            else -> 0.40f
         }
-        return ColorGradeSettings(
-            preset = preset,
-            exposure = preset.exposure,
-            contrast = preset.contrast,
-            saturation = preset.saturation,
-            warmth = preset.warmth,
-            preserveSkinTones = preset.preserveSkinTones,
-            enabled = true
+        return SoftFilterSettings(
+            enabled = true,
+            intensity = defaultStrength
         )
     }
 
-    private fun formatSec(ms: Long): String {
-        val sec = ms / 1000.0
-        return String.format("%.1fs", sec)
-    }
+    private fun formatSec(ms: Long): String = String.format("%.1fs", ms / 1000.0)
 }

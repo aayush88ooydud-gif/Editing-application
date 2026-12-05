@@ -28,11 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Translate
@@ -233,7 +233,7 @@ fun HomeDashboardScreen(
                     }
 
                     StudioChipBadge(
-                        text = "PRO EN",
+                        text = "AI CAPTIONS",
                         accentColor = ElectricPurple,
                         icon = Icons.Rounded.Subtitles
                     )
@@ -334,19 +334,19 @@ fun HomeDashboardScreen(
                                 icon = Icons.Rounded.AutoAwesome
                             )
                             StudioChipBadge(
-                                text = "Smart English Captions",
+                                text = "Hi • Mr • En • Hinglish",
                                 accentColor = NeonViolet
                             )
                         }
 
                         Text(
-                            text = "Turn Raw Clips Into\nViral Short-Form Edits",
+                            text = "Advanced AI Captions &\nViral Short-Form Studio",
                             style = MaterialTheme.typography.headlineMedium,
                             color = TextPrimary
                         )
 
                         Text(
-                            text = "Upload your video for upgraded speech-paced English auto captions, smart grammar polishing, adaptive ducked music, and cinematic color grading.",
+                            text = "Real AI speech recognition for Hindi, Marathi, English & Hinglish with auto English translation, 19 creator fonts, 13 presets, animations, and MP4 / SRT / VTT export.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -405,8 +405,8 @@ fun HomeDashboardScreen(
             item {
                 GlassCard {
                     StudioSectionHeader(
-                        title = "Target Format & Caption Language",
-                        subtitle = "English-first auto captions with instant Shorts/Reels formatting"
+                        title = "Target Format & Spoken Audio Hint",
+                        subtitle = "Auto-detects Hindi, Marathi, English & Hinglish and translates to English by default"
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -450,7 +450,7 @@ fun HomeDashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Caption Language (English Default + Global):",
+                            text = "Spoken Audio Language Hint (Output defaults to English):",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -497,12 +497,12 @@ fun HomeDashboardScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     val steps = listOf(
                         Triple("01", "Upload", "MP4, MOV, WebM"),
-                        Triple("02", "Scene Scan", "Energy & Pacing"),
-                        Triple("03", "English Subs", "Word-by-Word"),
-                        Triple("04", "Music", "Speech Ducking"),
-                        Triple("05", "Color Grade", "Cinematic LUT"),
-                        Triple("06", "Timeline", "Trim, Split, Undo"),
-                        Triple("07", "Export", "9:16 • 1080p")
+                        Triple("02", "Decode Audio", "16kHz Speech"),
+                        Triple("03", "AI Transcript", "Hi/Mr/En Sync"),
+                        Triple("04", "Auto English", "5 Caption Modes"),
+                        Triple("05", "Smart Style", "19 Fonts • 13 FX"),
+                        Triple("06", "Pro Edit", "Words & Timing"),
+                        Triple("07", "Export", "MP4 • SRT • VTT")
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(steps) { (num, title, desc) ->
@@ -546,8 +546,8 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CapabilityTile(
-                        title = "English Captions",
-                        subtitle = "Polish & word sync",
+                        title = "AI Captions",
+                        subtitle = "19 fonts & 13 styles",
                         icon = Icons.Rounded.Subtitles,
                         accent = ElectricPurple,
                         onClick = { safeLaunchPhotoPicker(true) },
@@ -562,9 +562,9 @@ fun HomeDashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     CapabilityTile(
-                        title = "Cinema Grade",
-                        subtitle = "Before/After LUTs",
-                        icon = Icons.Rounded.Palette,
+                        title = "Soft Filter",
+                        subtitle = "Smooth dreamy glow",
+                        icon = Icons.Rounded.BlurOn,
                         accent = StudioEmerald,
                         onClick = { safeLaunchPhotoPicker(false) },
                         modifier = Modifier.weight(1f)

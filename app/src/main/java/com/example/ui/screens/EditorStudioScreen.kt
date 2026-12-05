@@ -26,11 +26,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay5
@@ -54,17 +54,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AspectRatioPreset
 import com.example.model.CaptionLanguage
+import com.example.model.CaptionMode
 import com.example.model.CaptionStyle
-import com.example.model.ColorGradePreset
-import com.example.model.ColorGradeSettings
+import com.example.model.CaptionWord
 import com.example.model.EditorToolTab
 import com.example.model.MusicTrackAsset
+import com.example.ui.components.AdvancedCaptionsStudioPanel
 import com.example.ui.components.AiFirebaseNoticeBanner
 import com.example.ui.components.AiInsightsPanel
-import com.example.ui.components.CaptionsEditorPanel
-import com.example.ui.components.ColorGradeEditorPanel
 import com.example.ui.components.MultiTrackTimelinePanel
 import com.example.ui.components.MusicAndMixPanel
+import com.example.ui.components.SoftFilterEditorPanel
 import com.example.ui.components.TimecodeBadge
 import com.example.ui.components.VideoPreviewStage
 import com.example.ui.theme.ClipGenBrushes
@@ -94,7 +94,6 @@ fun EditorStudioScreen(
     onOpenExport: () -> Unit,
     onDismissAiNotice: () -> Unit,
     onTogglePlay: () -> Unit,
-    onSetPlaying: (Boolean) -> Unit,
     onPlaybackEnded: () -> Unit,
     onPauseForLifecycle: () -> Unit,
     onSeekMs: (Long, Boolean) -> Unit,
@@ -104,14 +103,19 @@ fun EditorStudioScreen(
     onTrimClip: (String, Long, Long) -> Unit,
     onDeleteClip: (String) -> Unit,
     onSelectToolTab: (EditorToolTab) -> Unit,
-    onLanguageChange: (CaptionLanguage) -> Unit,
+    onCaptionModeChange: (CaptionMode) -> Unit,
+    onRetranscribeAudio: (CaptionLanguage) -> Unit,
+    onApplySmartAiStyle: () -> Unit,
     onApplyCaptionPreset: (CaptionStyle) -> Unit,
     onUpdateCaptionStyle: ((CaptionStyle) -> CaptionStyle) -> Unit,
-    onUpdateCaption: (String, String, Long, Long, Set<String>) -> Unit,
+    onUpdateCaptionFull: (String, String, Long, Long, List<CaptionWord>) -> Unit,
+    onSplitCaptionSegment: (String) -> Unit,
+    onMergeCaptionWithNext: (String) -> Unit,
     onAddCaption: (String, String?) -> Unit,
     onAutoPunctuateCaptions: () -> Unit,
     onSplitLongCaptions: () -> Unit,
     onDeleteCaption: (String) -> Unit,
+    onClearCaptionError: () -> Unit,
     onPreviewMusic: (MusicTrackAsset) -> Unit,
     onStopPreview: () -> Unit,
     onSelectMusicTrack: (String?) -> Unit,
@@ -119,8 +123,8 @@ fun EditorStudioScreen(
     onDuckingStrengthChange: (Float) -> Unit,
     onDialogueVolumeChange: (Float) -> Unit,
     onMusicMasterChange: (Float) -> Unit,
-    onSelectColorPreset: (ColorGradePreset) -> Unit,
-    onUpdateColorGrade: ((ColorGradeSettings) -> ColorGradeSettings) -> Unit,
+    onSoftFilterEnabledChange: (Boolean) -> Unit,
+    onSoftFilterIntensityChange: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
@@ -196,8 +200,8 @@ fun EditorStudioScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Compare,
-                    contentDescription = "Toggle before and after color",
-                    tint = if (uiState.showBeforeColor) StudioAmber else CyanGlow
+                    contentDescription = "Toggle before and after soft filter",
+                    tint = if (uiState.showBeforeFilter) StudioAmber else CyanGlow
                 )
             }
 
@@ -286,16 +290,21 @@ fun EditorStudioScreen(
                         onSeekToMs = { ms -> onSeekMs(ms, true) }
                     )
 
-                    EditorToolTab.CAPTIONS -> CaptionsEditorPanel(
+                    EditorToolTab.CAPTIONS -> AdvancedCaptionsStudioPanel(
                         uiState = uiState,
-                        onLanguageChange = onLanguageChange,
+                        onCaptionModeChange = onCaptionModeChange,
+                        onRetranscribeAudio = onRetranscribeAudio,
+                        onApplySmartAiStyle = onApplySmartAiStyle,
                         onApplyPreset = onApplyCaptionPreset,
                         onUpdateStyle = onUpdateCaptionStyle,
-                        onUpdateCaption = onUpdateCaption,
+                        onUpdateCaptionFull = onUpdateCaptionFull,
+                        onSplitCaptionSegment = onSplitCaptionSegment,
+                        onMergeCaptionWithNext = onMergeCaptionWithNext,
                         onAddCaption = onAddCaption,
                         onAutoPunctuateAll = onAutoPunctuateCaptions,
                         onSplitLongCaptions = onSplitLongCaptions,
                         onDeleteCaption = onDeleteCaption,
+                        onClearCaptionError = onClearCaptionError,
                         onSeekToMs = { ms -> onSeekMs(ms, true) }
                     )
 
@@ -310,11 +319,11 @@ fun EditorStudioScreen(
                         onMusicMasterChange = onMusicMasterChange
                     )
 
-                    EditorToolTab.COLOR -> ColorGradeEditorPanel(
-                        colorGrade = uiState.editor.colorGrade,
-                        showBeforeColor = uiState.showBeforeColor,
-                        onSelectPreset = onSelectColorPreset,
-                        onUpdateGrade = onUpdateColorGrade,
+                    EditorToolTab.SOFT_FILTER -> SoftFilterEditorPanel(
+                        softFilter = uiState.editor.softFilter,
+                        showBeforeFilter = uiState.showBeforeFilter,
+                        onEnabledChange = onSoftFilterEnabledChange,
+                        onIntensityChange = onSoftFilterIntensityChange,
                         onToggleBeforeAfter = onToggleBeforeAfter
                     )
                 }
@@ -339,7 +348,7 @@ fun EditorStudioScreen(
                     EditorToolTab.AI_INSIGHTS -> Icons.Rounded.AutoAwesome
                     EditorToolTab.CAPTIONS -> Icons.Rounded.Subtitles
                     EditorToolTab.MUSIC_MIX -> Icons.Rounded.MusicNote
-                    EditorToolTab.COLOR -> Icons.Rounded.Palette
+                    EditorToolTab.SOFT_FILTER -> Icons.Rounded.BlurOn
                 }
                 Column(
                     modifier = Modifier
@@ -405,8 +414,8 @@ private fun PinnedPreviewDeck(
             dialogueVolume = uiState.editor.dialogueVolume,
             captions = uiState.editor.captions,
             captionStyle = uiState.editor.captionStyle,
-            colorGrade = uiState.editor.colorGrade,
-            showBeforeColor = uiState.showBeforeColor,
+            softFilter = uiState.editor.softFilter,
+            showBeforeFilter = uiState.showBeforeFilter,
             onPlayheadUpdated = { pos -> onSeekMs(pos, false) },
             onPlaybackEnded = onPlaybackEnded,
             onTogglePlay = onTogglePlay,

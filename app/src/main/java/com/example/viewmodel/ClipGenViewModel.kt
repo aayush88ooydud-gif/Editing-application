@@ -3,14 +3,18 @@ package com.example.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiVideoAnalysisRepository
 import com.example.ai.EnglishCaptionProcessor
-import com.example.ai.PlaceholderAiVideoAnalysisRepository
+import com.example.ai.GeminiAiVideoAnalysisRepository
+import com.example.ai.GeminiCaptionEngine
+import com.example.audio.CaptionPresetsCatalog
 import com.example.audio.ProceduralSoundEngine
 import com.example.audio.SoundCatalog
 import com.example.data.ProjectStore
+import com.example.media.SubtitleExporter
 import com.example.media.SyncedAudioPreviewController
 import com.example.media.VideoExportEngine
 import com.example.media.VideoInspector
@@ -19,11 +23,11 @@ import com.example.model.AnalysisProgress
 import com.example.model.AppScreen
 import com.example.model.AspectRatioPreset
 import com.example.model.CaptionLanguage
+import com.example.model.CaptionMode
 import com.example.model.CaptionSegment
 import com.example.model.CaptionStyle
+import com.example.model.CaptionWord
 import com.example.model.ClipSegment
-import com.example.model.ColorGradePreset
-import com.example.model.ColorGradeSettings
 import com.example.model.EditorSnapshot
 import com.example.model.EditorToolTab
 import com.example.model.ExportConfig
@@ -32,6 +36,9 @@ import com.example.model.ExportState
 import com.example.model.MusicPlacement
 import com.example.model.MusicTrackAsset
 import com.example.model.RecentProjectRecord
+import com.example.model.SoftFilterSettings
+import com.example.model.SubtitleExportArtifact
+import com.example.model.SubtitleFileFormat
 import com.example.model.VideoMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -42,37 +49,45 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+private const val TAG = "ClipGenViewModel"
+
 data class SeekCommand(val positionMs: Long, val nonce: Long)
 
 data class ClipGenUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val previousScreen: AppScreen = AppScreen.HOME,
     val recentProjects: List<RecentProjectRecord> = emptyList(),
-    val selectedLanguage: CaptionLanguage = CaptionLanguage.ENGLISH,
+    val selectedLanguage: CaptionLanguage = CaptionLanguage.AUTO_DETECT,
     val videoMetadata: VideoMetadata? = null,
     val analysisProgress: AnalysisProgress? = null,
     val aiEditPlan: AiEditPlan? = null,
     val errorMessage: String? = null,
-    val activeToolTab: EditorToolTab = EditorToolTab.AI_INSIGHTS,
+    val captionTaskMessage: String? = null,
+    val captionErrorMessage: String? = null,
+    val isCaptionBusy: Boolean = false,
+    val activeToolTab: EditorToolTab = EditorToolTab.CAPTIONS,
     val isPlaying: Boolean = false,
-    val showBeforeColor: Boolean = false,
+    val showBeforeFilter: Boolean = false,
     val previewingSoundId: String? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val editor: EditorSnapshot = EditorSnapshot(
         clips = emptyList(),
         captions = emptyList(),
-        captionStyle = SoundCatalog.captionStylePresets.first(),
+        captionMode = CaptionMode.ENGLISH_TRANSLATION,
+        captionStyle = CaptionPresetsCatalog.presets.first { it.presetName == "YouTube Shorts" },
         musicPlacement = MusicPlacement(trackId = null),
-        colorGrade = ColorGradeSettings()
+        softFilter = SoftFilterSettings()
     ),
     val exportConfig: ExportConfig = ExportConfig(),
+    val subtitleExportArtifact: SubtitleExportArtifact? = null,
+    val subtitleExportError: String? = null,
     val isAiNoticeDismissed: Boolean = false
 )
 
 class ClipGenViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val aiRepository: AiVideoAnalysisRepository = PlaceholderAiVideoAnalysisRepository()
+    private val aiRepository: AiVideoAnalysisRepository = GeminiAiVideoAnalysisRepository(application)
     private val projectStore = ProjectStore(application)
     val soundEngine = ProceduralSoundEngine(application)
     val syncedAudioController = SyncedAudioPreviewController(soundEngine)
@@ -94,16 +109,22 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
 
     private val undoStack = ArrayDeque<EditorSnapshot>()
     private val redoStack = ArrayDeque<EditorSnapshot>()
-    private val maxHistory = 30
+    private val maxHistory = 35
     private var analysisJob: Job? = null
+    private var captionTaskJob: Job? = null
     private var lastContinuousKey: String? = null
     private var lastContinuousTimestampMs: Long = 0L
 
-    val aiStatusNotice: String get() = aiRepository.statusNotice
+    val aiStatusNotice: String
+        get() = _uiState.value.aiEditPlan?.aiStatusNotice ?: aiRepository.statusNotice
     val isCloudAiConnected: Boolean get() = aiRepository.isCloudAiConnected
 
     fun clearError() {
         _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    fun clearCaptionError() {
+        _uiState.update { it.copy(captionErrorMessage = null) }
     }
 
     fun reportError(message: String) {
@@ -138,7 +159,11 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
             when (state.currentScreen) {
                 AppScreen.EXPORT -> {
                     exportEngine.reset()
-                    state.copy(currentScreen = AppScreen.STUDIO)
+                    state.copy(
+                        currentScreen = AppScreen.STUDIO,
+                        subtitleExportArtifact = null,
+                        subtitleExportError = null
+                    )
                 }
                 AppScreen.STUDIO, AppScreen.ANALYZING -> state.copy(
                     currentScreen = AppScreen.HOME,
@@ -158,7 +183,12 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
             state.copy(
                 currentScreen = AppScreen.EXPORT,
                 isPlaying = false,
-                exportConfig = state.exportConfig.copy(aspectRatio = state.editor.aspectRatio)
+                subtitleExportArtifact = null,
+                subtitleExportError = null,
+                exportConfig = state.exportConfig.copy(
+                    aspectRatio = state.editor.aspectRatio,
+                    exportCaptionMode = state.editor.captionMode
+                )
             )
         }
     }
@@ -178,11 +208,13 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
-     * Step 1 -> Steps 2..5: Inspect uploaded MP4/MOV/WebM video and execute the editing pipeline.
+     * Default Workflow:
+     * UPLOAD VIDEO -> ANALYZE AUDIO -> GENERATE ACCURATE TRANSCRIPT -> TRANSLATE TO ENGLISH
+     * -> APPLY SMART CAPTION STYLE -> EDIT -> EXPORT.
      */
     fun importAndAnalyzeVideo(
         uri: Uri,
-        initialTab: EditorToolTab = EditorToolTab.AI_INSIGHTS
+        initialTab: EditorToolTab = EditorToolTab.CAPTIONS
     ) {
         soundEngine.stopPreview()
         syncedAudioController.stopBgm()
@@ -203,14 +235,18 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
             it.copy(
                 currentScreen = AppScreen.ANALYZING,
                 errorMessage = null,
+                captionErrorMessage = null,
+                captionTaskMessage = null,
+                isCaptionBusy = false,
                 isPlaying = false,
                 canUndo = false,
                 canRedo = false,
+                isAiNoticeDismissed = false,
                 analysisProgress = AnalysisProgress(
                     stepIndex = 1,
                     totalSteps = 5,
                     stepTitle = "Inspecting Uploaded Video",
-                    detail = "Reading codec, duration, keyframes, and audio waveform...",
+                    detail = "Reading container, duration, keyframes, and audio stream...",
                     fraction = 0.08f
                 )
             )
@@ -236,12 +272,23 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
 
+                val defaultMode = CaptionMode.ENGLISH_TRANSLATION
                 val plan = aiRepository.analyzeVideo(
                     metadata = metadata,
-                    preferredLanguage = _uiState.value.selectedLanguage
+                    preferredLanguage = _uiState.value.selectedLanguage,
+                    captionMode = defaultMode
                 ) { progress ->
                     _uiState.update { it.copy(analysisProgress = progress) }
                 }
+
+                // Restore locally saved user caption edits if reopening a previously edited video
+                val savedDraft = projectStore.loadCaptionDraft(metadata.uri.toString())
+                val resolvedCaptions = if (savedDraft != null && savedDraft.captions.any { it.isEdited }) {
+                    savedDraft.captions
+                } else {
+                    plan.captions
+                }
+                val resolvedMode = savedDraft?.captionMode ?: defaultMode
 
                 val initialClip = ClipSegment(
                     startMs = 0L,
@@ -249,12 +296,16 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                     label = "Main Clip"
                 )
                 val targetRatio = _uiState.value.editor.aspectRatio
+                val chosenStyle = plan.recommendedCaptionStyle ?: _uiState.value.editor.captionStyle
                 val initialSnapshot = EditorSnapshot(
                     clips = listOf(initialClip),
-                    captions = plan.captions,
-                    captionStyle = _uiState.value.editor.captionStyle,
+                    captions = resolvedCaptions.map {
+                        GeminiCaptionEngine.applyCaptionModeToSegment(it, resolvedMode)
+                    },
+                    captionMode = resolvedMode,
+                    captionStyle = chosenStyle,
                     musicPlacement = plan.musicPlacement,
-                    colorGrade = plan.recommendedColorGrade,
+                    softFilter = plan.recommendedSoftFilter,
                     dialogueVolume = 1.0f,
                     musicMasterVolume = 0.52f,
                     aspectRatio = targetRatio
@@ -267,9 +318,14 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                         uriString = metadata.uri.toString(),
                         durationMs = metadata.durationMs,
                         aspectRatioLabel = targetRatio.label,
-                        captionCount = plan.captions.size,
+                        captionCount = initialSnapshot.captions.size,
                         updatedAtEpochMs = System.currentTimeMillis()
                     )
+                )
+                projectStore.saveCaptionDraft(
+                    metadata.uri.toString(),
+                    initialSnapshot.captionMode,
+                    initialSnapshot.captions
                 )
 
                 _playheadMs.value = 0L
@@ -297,11 +353,13 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             } catch (e: Exception) {
+                Log.e(TAG, "Video import/analysis failed", e)
                 _uiState.update {
                     it.copy(
                         currentScreen = AppScreen.HOME,
                         analysisProgress = null,
-                        errorMessage = "Could not load video: ${e.localizedMessage ?: "Unsupported or inaccessible file."}"
+                        errorMessage = e.localizedMessage
+                            ?: "Could not process video audio. Please verify the file and try again."
                     )
                 }
             }
@@ -373,11 +431,16 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    fun toggleBeforeAfterColor() {
-        _uiState.update { it.copy(showBeforeColor = !it.showBeforeColor) }
+    fun toggleBeforeAfterFilter() {
+        _uiState.update { it.copy(showBeforeFilter = !it.showBeforeFilter) }
     }
 
-    // --- Undo / Redo History Engine ---
+    // --- Undo / Redo History Engine with Automatic Local Caption Persistence ---
+
+    private fun persistCaptionsIfLoaded(snapshot: EditorSnapshot) {
+        val uri = _uiState.value.videoMetadata?.uri?.toString() ?: return
+        projectStore.saveCaptionDraft(uri, snapshot.captionMode, snapshot.captions)
+    }
 
     private fun applyEditorChange(transform: (EditorSnapshot) -> EditorSnapshot) {
         lastContinuousKey = null
@@ -387,6 +450,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         undoStack.addLast(current)
         while (undoStack.size > maxHistory) undoStack.removeFirst()
         redoStack.clear()
+        persistCaptionsIfLoaded(next)
         _uiState.update {
             it.copy(
                 editor = next,
@@ -423,6 +487,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     fun undo() {
         val previous = undoStack.removeLastOrNull() ?: return
         redoStack.addLast(_uiState.value.editor)
+        persistCaptionsIfLoaded(previous)
         _uiState.update {
             it.copy(
                 editor = previous,
@@ -435,6 +500,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     fun redo() {
         val next = redoStack.removeLastOrNull() ?: return
         undoStack.addLast(_uiState.value.editor)
+        persistCaptionsIfLoaded(next)
         _uiState.update {
             it.copy(
                 editor = next,
@@ -486,15 +552,124 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    // --- Improved English & Multilingual Captions ---
+    // --- Advanced AI Auto Captions, Modes, Translation & Editing ---
 
-    fun regenerateCaptionsForLanguage(language: CaptionLanguage) {
-        val meta = _uiState.value.videoMetadata ?: return
-        _uiState.update { it.copy(selectedLanguage = language) }
-        viewModelScope.launch {
-            val newCaptions = aiRepository.generateCaptions(meta, language)
-            applyEditorChange { it.copy(captions = newCaptions) }
+    fun setCaptionMode(mode: CaptionMode) {
+        val currentSnap = _uiState.value.editor
+        val needsAiTranslation = currentSnap.captions.any { seg ->
+            when (mode) {
+                CaptionMode.ORIGINAL -> false
+                CaptionMode.ENGLISH_TRANSLATION -> seg.englishText.isBlank()
+                CaptionMode.HINDI -> seg.hindiText.isBlank()
+                CaptionMode.MARATHI -> seg.marathiText.isBlank()
+                CaptionMode.HINGLISH -> seg.hinglishText.isBlank()
+            }
         }
+
+        // Immediately switch display for segments that already have translations
+        applyEditorChange { snap ->
+            snap.copy(
+                captionMode = mode,
+                captions = snap.captions.map { seg ->
+                    GeminiCaptionEngine.applyCaptionModeToSegment(seg, mode)
+                }
+            )
+        }
+
+        if (needsAiTranslation && currentSnap.captions.isNotEmpty()) {
+            syncAllCaptionTranslations(mode)
+        }
+    }
+
+    fun syncAllCaptionTranslations(targetMode: CaptionMode = _uiState.value.editor.captionMode) {
+        val captions = _uiState.value.editor.captions
+        if (captions.isEmpty()) return
+        captionTaskJob?.cancel()
+        captionTaskJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCaptionBusy = true,
+                    captionTaskMessage = "Translating captions to ${targetMode.displayName}...",
+                    captionErrorMessage = null
+                )
+            }
+            try {
+                val translated = aiRepository.syncTranslations(captions, targetMode)
+                applyEditorChange { snap ->
+                    snap.copy(captionMode = targetMode, captions = translated)
+                }
+                _uiState.update { it.copy(isCaptionBusy = false, captionTaskMessage = null) }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Translation sync failed", e)
+                _uiState.update {
+                    it.copy(
+                        isCaptionBusy = false,
+                        captionTaskMessage = null,
+                        captionErrorMessage = "Translation failed: ${e.localizedMessage ?: "Please check network and retry."}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun retranscribeCurrentVideo(languageHint: CaptionLanguage = _uiState.value.selectedLanguage) {
+        val meta = _uiState.value.videoMetadata ?: return
+        val activeMode = _uiState.value.editor.captionMode
+        _uiState.update { it.copy(selectedLanguage = languageHint) }
+
+        captionTaskJob?.cancel()
+        captionTaskJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCaptionBusy = true,
+                    captionTaskMessage = "Extracting audio from video...",
+                    captionErrorMessage = null
+                )
+            }
+            try {
+                val result = aiRepository.transcribeVideoAudio(
+                    metadata = meta,
+                    preferredLanguage = languageHint,
+                    captionMode = activeMode
+                ) { detail, _ ->
+                    _uiState.update { it.copy(captionTaskMessage = detail) }
+                }
+                applyEditorChange { snap ->
+                    snap.copy(captions = result.segments)
+                }
+                _uiState.update {
+                    it.copy(
+                        isCaptionBusy = false,
+                        captionTaskMessage = null,
+                        aiEditPlan = it.aiEditPlan?.copy(
+                            detectedLanguage = result.detectedPrimaryLanguage,
+                            overallMood = result.dominantEmotion
+                        )
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Re-transcription failed", e)
+                _uiState.update {
+                    it.copy(
+                        isCaptionBusy = false,
+                        captionTaskMessage = null,
+                        captionErrorMessage = e.localizedMessage ?: "Audio transcription failed."
+                    )
+                }
+            }
+        }
+    }
+
+    fun applySmartAiCaptionStyle() {
+        val mood = _uiState.value.aiEditPlan?.overallMood
+            ?: _uiState.value.editor.captions.firstOrNull()?.emotion
+            ?: com.example.model.SceneEmotion.NEUTRAL
+        val (smartStyle, _) = CaptionPresetsCatalog.smartRecommendStyle(mood)
+        applyEditorChange { it.copy(captionStyle = smartStyle) }
     }
 
     fun updateCaptionStyle(transform: (CaptionStyle) -> CaptionStyle) {
@@ -505,65 +680,199 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         applyEditorChange { it.copy(captionStyle = preset) }
     }
 
-    fun updateCaptionSegment(
+    /**
+     * Updates a caption's text, timing, duration, and individual word-level edits/highlights.
+     * In ORIGINAL mode, updates `originalText`/`originalWords`; in translated modes, updates
+     * that translation track WITHOUT silently overwriting `originalText`.
+     */
+    fun updateCaptionSegmentFull(
         id: String,
         newText: String,
         newStartMs: Long,
         newEndMs: Long,
-        highlightedKeywords: Set<String>
+        editedWords: List<CaptionWord>
     ) {
         val maxDur = _uiState.value.videoMetadata?.durationMs ?: 10_000L
         val safeStart = newStartMs.coerceIn(0L, (maxDur - 250L).coerceAtLeast(0L))
         val safeEnd = newEndMs.coerceIn(safeStart + 250L, maxDur)
         val trimmedText = newText.trim()
-        val baseWords = EnglishCaptionProcessor.buildTimedCaptionWords(trimmedText, safeStart, safeEnd)
-        val words = if (highlightedKeywords.isNotEmpty()) {
-            baseWords.map { w ->
-                val clean = w.text.trim(',', '.', '!', '?', '—')
-                w.copy(isImportant = highlightedKeywords.any { it.equals(clean, ignoreCase = true) })
+        val finalWords = if (editedWords.isNotEmpty()) {
+            editedWords.map { w ->
+                val ws = w.startMs.coerceIn(safeStart, safeEnd)
+                val we = w.endMs.coerceIn((ws + 40L).coerceAtMost(safeEnd), safeEnd)
+                w.copy(startMs = ws, endMs = we)
             }
         } else {
-            baseWords
+            EnglishCaptionProcessor.buildTimedCaptionWords(trimmedText, safeStart, safeEnd)
         }
+
         applyEditorChange { snap ->
+            val mode = snap.captionMode
             snap.copy(
                 captions = snap.captions.map { seg ->
-                    if (seg.id == id) {
-                        seg.copy(startMs = safeStart, endMs = safeEnd, text = trimmedText, words = words)
-                    } else seg
+                    if (seg.id != id) seg
+                    else {
+                        when (mode) {
+                            CaptionMode.ORIGINAL -> seg.copy(
+                                startMs = safeStart,
+                                endMs = safeEnd,
+                                text = trimmedText,
+                                words = finalWords,
+                                originalText = trimmedText,
+                                originalWords = finalWords,
+                                isEdited = true
+                            )
+                            CaptionMode.ENGLISH_TRANSLATION -> seg.copy(
+                                startMs = safeStart,
+                                endMs = safeEnd,
+                                text = trimmedText,
+                                words = finalWords,
+                                englishText = trimmedText,
+                                englishWords = finalWords,
+                                isEdited = true
+                            )
+                            CaptionMode.HINDI -> seg.copy(
+                                startMs = safeStart,
+                                endMs = safeEnd,
+                                text = trimmedText,
+                                words = finalWords,
+                                hindiText = trimmedText,
+                                isEdited = true
+                            )
+                            CaptionMode.MARATHI -> seg.copy(
+                                startMs = safeStart,
+                                endMs = safeEnd,
+                                text = trimmedText,
+                                words = finalWords,
+                                marathiText = trimmedText,
+                                isEdited = true
+                            )
+                            CaptionMode.HINGLISH -> seg.copy(
+                                startMs = safeStart,
+                                endMs = safeEnd,
+                                text = trimmedText,
+                                words = finalWords,
+                                hinglishText = trimmedText,
+                                isEdited = true
+                            )
+                        }
+                    }
                 }.sortedBy { it.startMs }
             )
         }
     }
 
+    fun splitCaptionSegment(id: String) {
+        applyEditorChange { snap ->
+            val idx = snap.captions.indexOfFirst { it.id == id }
+            if (idx < 0) return@applyEditorChange snap
+            val seg = snap.captions[idx]
+            val words = seg.words.ifEmpty {
+                EnglishCaptionProcessor.buildTimedCaptionWords(seg.text, seg.startMs, seg.endMs)
+            }
+            if (words.size < 2) return@applyEditorChange snap
+            val mid = words.size / 2
+            val firstWords = words.subList(0, mid)
+            val secondWords = words.subList(mid, words.size)
+            val splitTimeMs = firstWords.last().endMs.coerceIn(seg.startMs + 200L, seg.endMs - 200L)
+            val firstText = firstWords.joinToString(" ") { it.text }
+            val secondText = secondWords.joinToString(" ") { it.text }
+
+            val firstSeg = seg.copy(
+                id = UUID.randomUUID().toString(),
+                startMs = seg.startMs,
+                endMs = splitTimeMs,
+                text = firstText,
+                words = firstWords,
+                originalText = if (snap.captionMode == CaptionMode.ORIGINAL) firstText else seg.originalText,
+                originalWords = if (snap.captionMode == CaptionMode.ORIGINAL) firstWords else seg.originalWords,
+                englishText = if (snap.captionMode == CaptionMode.ENGLISH_TRANSLATION) firstText else seg.englishText,
+                englishWords = if (snap.captionMode == CaptionMode.ENGLISH_TRANSLATION) firstWords else seg.englishWords,
+                isEdited = true
+            )
+            val secondSeg = seg.copy(
+                id = UUID.randomUUID().toString(),
+                startMs = splitTimeMs,
+                endMs = seg.endMs,
+                text = secondText,
+                words = secondWords,
+                originalText = if (snap.captionMode == CaptionMode.ORIGINAL) secondText else seg.originalText,
+                originalWords = if (snap.captionMode == CaptionMode.ORIGINAL) secondWords else seg.originalWords,
+                englishText = if (snap.captionMode == CaptionMode.ENGLISH_TRANSLATION) secondText else seg.englishText,
+                englishWords = if (snap.captionMode == CaptionMode.ENGLISH_TRANSLATION) secondWords else seg.englishWords,
+                isEdited = true
+            )
+            val mutable = snap.captions.toMutableList()
+            mutable[idx] = firstSeg
+            mutable.add(idx + 1, secondSeg)
+            snap.copy(captions = mutable.sortedBy { it.startMs })
+        }
+    }
+
+    fun mergeCaptionWithNext(id: String) {
+        applyEditorChange { snap ->
+            val sorted = snap.captions.sortedBy { it.startMs }
+            val idx = sorted.indexOfFirst { it.id == id }
+            if (idx < 0 || idx >= sorted.lastIndex) return@applyEditorChange snap
+            val a = sorted[idx]
+            val b = sorted[idx + 1]
+            val mergedText = "${a.text.trim()} ${b.text.trim()}".trim()
+            val mergedOrig = "${a.originalText.trim()} ${b.originalText.trim()}".trim()
+            val mergedEng = "${a.englishText.trim()} ${b.englishText.trim()}".trim()
+            val mergedHi = "${a.hindiText.trim()} ${b.hindiText.trim()}".trim()
+            val mergedMr = "${a.marathiText.trim()} ${b.marathiText.trim()}".trim()
+            val mergedHing = "${a.hinglishText.trim()} ${b.hinglishText.trim()}".trim()
+
+            val merged = a.copy(
+                endMs = b.endMs.coerceAtLeast(a.endMs),
+                text = mergedText,
+                words = (a.words + b.words).ifEmpty {
+                    EnglishCaptionProcessor.buildTimedCaptionWords(mergedText, a.startMs, b.endMs)
+                },
+                originalText = mergedOrig,
+                originalWords = (a.originalWords + b.originalWords),
+                englishText = mergedEng,
+                englishWords = (a.englishWords + b.englishWords),
+                hindiText = mergedHi,
+                marathiText = mergedMr,
+                hinglishText = mergedHing,
+                isEdited = true
+            )
+            val updated = sorted.toMutableList()
+            updated[idx] = merged
+            updated.removeAt(idx + 1)
+            snap.copy(captions = updated)
+        }
+    }
+
     fun addCaptionAtPlayhead(text: String, sourceLabel: String? = null) {
         val meta = _uiState.value.videoMetadata ?: return
-        val cleaned = EnglishCaptionProcessor.polishEnglishCaption(text)
-        val rawWords = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (rawWords.isEmpty()) return
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return
 
-        // Split dictated or typed English into crisp 5-word short-form caption cards
-        val chunks = rawWords.chunked(5)
+        val rawWords = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val chunks = rawWords.chunked(6)
         val totalSpan = (rawWords.size * 360L).coerceIn(1600L, (meta.durationMs - _playheadMs.value).coerceAtLeast(1400L))
         val chunkSpan = (totalSpan / chunks.size).coerceAtLeast(850L)
         var cursor = _playheadMs.value.coerceIn(0L, (meta.durationMs - 700L).coerceAtLeast(0L))
 
-        val newSegments = chunks.mapIndexed { cIdx, chunkWords ->
+        val newSegments = chunks.map { chunkWords ->
             val start = cursor.coerceAtMost((meta.durationMs - 450L).coerceAtLeast(0L))
             val end = (start + chunkSpan - 70L).coerceAtMost(meta.durationMs)
             cursor = (end + 70L).coerceAtMost(meta.durationMs)
-            val chunkText = chunkWords.joinToString(" ").let { line ->
-                if (cIdx == 0) line.replaceFirstChar { it.uppercase() } else line
-            }
-            val finalLine = if (cIdx == chunks.lastIndex) {
-                EnglishCaptionProcessor.polishEnglishCaption(chunkText)
-            } else chunkText
+            val lineText = chunkWords.joinToString(" ")
+            val timedWords = EnglishCaptionProcessor.buildTimedCaptionWords(lineText, start, end)
             CaptionSegment(
                 startMs = start,
                 endMs = end,
-                text = finalLine,
-                detectedLanguage = sourceLabel ?: _uiState.value.selectedLanguage.displayName,
-                words = EnglishCaptionProcessor.buildTimedCaptionWords(finalLine, start, end)
+                text = lineText,
+                detectedLanguage = sourceLabel ?: "Spoken",
+                words = timedWords,
+                originalText = lineText,
+                originalWords = timedWords,
+                englishText = if (_uiState.value.editor.captionMode == CaptionMode.ENGLISH_TRANSLATION) lineText else "",
+                englishWords = if (_uiState.value.editor.captionMode == CaptionMode.ENGLISH_TRANSLATION) timedWords else emptyList(),
+                isEdited = true
             )
         }
 
@@ -574,6 +883,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
 
     fun autoPunctuateAllCaptions() {
         applyEditorChange { snap ->
+            val mode = snap.captionMode
             snap.copy(
                 captions = snap.captions.map { seg ->
                     val polished = EnglishCaptionProcessor.polishEnglishCaption(seg.text)
@@ -582,7 +892,23 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                         startMs = seg.startMs,
                         endMs = seg.endMs
                     )
-                    seg.copy(text = polished, words = updatedWords)
+                    when (mode) {
+                        CaptionMode.ENGLISH_TRANSLATION -> seg.copy(
+                            text = polished,
+                            words = updatedWords,
+                            englishText = polished,
+                            englishWords = updatedWords,
+                            isEdited = true
+                        )
+                        CaptionMode.ORIGINAL -> seg.copy(
+                            text = polished,
+                            words = updatedWords,
+                            originalText = polished,
+                            originalWords = updatedWords,
+                            isEdited = true
+                        )
+                        else -> seg.copy(text = polished, words = updatedWords, isEdited = true)
+                    }
                 }
             )
         }
@@ -647,29 +973,26 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         applyContinuousEditorChange("music_master_vol") { it.copy(musicMasterVolume = volume.coerceIn(0f, 1f)) }
     }
 
-    // --- Color Grading ---
+    // --- Soft Filter ---
 
-    fun selectColorPreset(preset: ColorGradePreset) {
+    fun setSoftFilterEnabled(enabled: Boolean) {
         applyEditorChange { snap ->
+            snap.copy(softFilter = snap.softFilter.copy(enabled = enabled))
+        }
+    }
+
+    fun setSoftFilterIntensity(intensity: Float) {
+        applyContinuousEditorChange("soft_filter") { snap ->
             snap.copy(
-                colorGrade = ColorGradeSettings(
-                    preset = preset,
-                    exposure = preset.exposure,
-                    contrast = preset.contrast,
-                    saturation = preset.saturation,
-                    warmth = preset.warmth,
-                    preserveSkinTones = preset.preserveSkinTones,
+                softFilter = snap.softFilter.copy(
+                    intensity = intensity.coerceIn(0f, 1f),
                     enabled = true
                 )
             )
         }
     }
 
-    fun updateColorGrade(transform: (ColorGradeSettings) -> ColorGradeSettings) {
-        applyContinuousEditorChange("color_grade") { snap -> snap.copy(colorGrade = transform(snap.colorGrade)) }
-    }
-
-    // --- Export Configuration & Execution ---
+    // --- Export Configuration, MP4 Render & SRT/VTT Export ---
 
     fun updateExportConfig(transform: (ExportConfig) -> ExportConfig) {
         _uiState.update { it.copy(exportConfig = transform(it.exportConfig)) }
@@ -691,17 +1014,44 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     fun startVideoExport() {
         val state = _uiState.value
         val meta = state.videoMetadata ?: return
+        val exportMode = state.exportConfig.exportCaptionMode
+        val captionsForExport = state.editor.captions.map { seg ->
+            GeminiCaptionEngine.applyCaptionModeToSegment(seg, exportMode)
+        }
         exportEngine.startExport(
             scope = viewModelScope,
             metadata = meta,
             clips = state.editor.clips,
-            captions = state.editor.captions,
+            captions = captionsForExport,
             captionStyle = state.editor.captionStyle,
             musicPlacement = state.editor.musicPlacement,
-            colorGrade = state.editor.colorGrade,
+            softFilter = state.editor.softFilter,
             musicMasterVolume = state.editor.musicMasterVolume,
             config = state.exportConfig
         )
+    }
+
+    fun exportSubtitles(format: SubtitleFileFormat) {
+        val state = _uiState.value
+        val meta = state.videoMetadata ?: return
+        val mode = state.exportConfig.exportCaptionMode
+        viewModelScope.launch {
+            _uiState.update { it.copy(subtitleExportError = null) }
+            try {
+                val artifact = SubtitleExporter.exportSubtitleFile(
+                    context = getApplication(),
+                    projectTitle = meta.displayName.substringBeforeLast('.'),
+                    captions = state.editor.captions,
+                    mode = mode,
+                    format = format
+                )
+                _uiState.update { it.copy(subtitleExportArtifact = artifact) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(subtitleExportError = e.localizedMessage ?: "Failed to export ${format.label}.")
+                }
+            }
+        }
     }
 
     fun cancelVideoExport() {
