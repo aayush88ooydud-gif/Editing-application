@@ -1,8 +1,9 @@
 package com.example.ui.components
 
+import android.graphics.Matrix
 import android.net.Uri
+import android.view.TextureView
 import android.view.ViewGroup
-import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,26 +33,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
-import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import com.example.model.AspectRatioPreset
 import com.example.model.CaptionAnimation
 import com.example.model.CaptionPosition
@@ -64,16 +64,21 @@ import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.toComposeFontFamily
+import com.example.viewmodel.SeekCommand
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-@OptIn(UnstableApi::class)
+/**
+ * Glitch-free video preview stage using TextureView + ExoPlayer (eliminates SurfaceView
+ * z-ordering flicker, rounded-corner clipping tears, and seek feedback loops).
+ */
 @Composable
 fun VideoPreviewStage(
     videoUri: Uri,
     aspectRatio: AspectRatioPreset,
     isPlaying: Boolean,
     playheadMs: Long,
+    seekCommand: SeekCommand?,
     dialogueVolume: Float,
     captions: List<CaptionSegment>,
     captionStyle: CaptionStyle,
@@ -82,9 +87,12 @@ fun VideoPreviewStage(
     onPlayheadUpdated: (Long) -> Unit,
     onPlaybackEnded: () -> Unit,
     onTogglePlay: () -> Unit,
+    stageHeight: Dp = 220.dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var videoWidth by remember(videoUri) { mutableIntStateOf(0) }
+    var videoHeight by remember(videoUri) { mutableIntStateOf(0) }
 
     val exoPlayer = remember(videoUri) {
         ExoPlayer.Builder(context).build().apply {
@@ -101,32 +109,40 @@ fun VideoPreviewStage(
                     onPlaybackEnded()
                 }
             }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoWidth = videoSize.width
+                    videoHeight = videoSize.height
+                }
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            exoPlayer.clearVideoSurface()
             exoPlayer.release()
         }
     }
 
-    // Sync play/pause and volume
+    // Sync play/pause & dialogue volume cleanly
     LaunchedEffect(isPlaying, dialogueVolume) {
         exoPlayer.volume = dialogueVolume.coerceIn(0f, 1f)
         exoPlayer.playWhenReady = isPlaying
     }
 
-    // Sync external seeks from timeline scrubber
-    LaunchedEffect(playheadMs) {
-        if (abs(exoPlayer.currentPosition - playheadMs) > 260L) {
-            exoPlayer.seekTo(playheadMs)
+    // Only seek ExoPlayer on explicit user scrub / jump commands — never during poll loop!
+    LaunchedEffect(seekCommand?.nonce) {
+        seekCommand?.let { cmd ->
+            exoPlayer.seekTo(cmd.positionMs)
         }
     }
 
-    // Emit smooth playhead updates during active playback
+    // Smooth 30fps playhead emission during playback without triggering seek loops
     LaunchedEffect(isPlaying, exoPlayer) {
         while (isPlaying) {
             onPlayheadUpdated(exoPlayer.currentPosition.coerceAtLeast(0L))
-            delay(50L)
+            delay(33L)
         }
     }
 
@@ -137,10 +153,10 @@ fun VideoPreviewStage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(260.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(stageHeight)
+            .clip(RoundedCornerShape(16.dp))
             .background(Color(0xFF05060A))
-            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(18.dp)),
+            .border(1.dp, Color(0x2EFFFFFF), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center
     ) {
         val targetRatio = aspectRatio.ratio
@@ -163,25 +179,34 @@ fun VideoPreviewStage(
         ) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        useController = false
-                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    TextureView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
-                        player = exoPlayer
+                        isOpaque = false
+                        addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                            val tv = v as TextureView
+                            val size = exoPlayer.videoSize
+                            applyCenterCropMatrix(tv, size.width, size.height)
+                        }
+                        exoPlayer.setVideoTextureView(this)
                     }
                 },
-                update = { view ->
-                    if (view.player !== exoPlayer) {
-                        view.player = exoPlayer
-                    }
+                update = { textureView ->
+                    applyCenterCropMatrix(
+                        textureView = textureView,
+                        videoWidth = videoWidth,
+                        videoHeight = videoHeight
+                    )
+                },
+                onRelease = { textureView ->
+                    exoPlayer.clearVideoTextureView(textureView)
                 },
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Real-time Color Grade visual preview tint/contrast wash (bypassed when Before is held)
+            // Real-time Color Grade visual preview wash (bypassed when Before is active)
             if (colorGrade.enabled && !showBeforeColor) {
                 ColorGradePreviewOverlay(colorGrade = colorGrade, modifier = Modifier.fillMaxSize())
             }
@@ -200,7 +225,7 @@ fun VideoPreviewStage(
             if (!isPlaying) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(Color(0x990A0C16))
                         .border(1.dp, CyanGlow.copy(alpha = 0.6f), CircleShape),
@@ -210,7 +235,7 @@ fun VideoPreviewStage(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "Play video",
                         tint = Color.White,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(28.dp)
                     )
                 }
             }
@@ -253,12 +278,38 @@ fun VideoPreviewStage(
     }
 }
 
+private fun applyCenterCropMatrix(
+    textureView: TextureView,
+    videoWidth: Int,
+    videoHeight: Int
+) {
+    val viewW = textureView.width.toFloat()
+    val viewH = textureView.height.toFloat()
+    if (viewW <= 0f || viewH <= 0f || videoWidth <= 0 || videoHeight <= 0) return
+
+    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
+    val viewRatio = viewW / viewH
+
+    val scaleX: Float
+    val scaleY: Float
+    if (videoRatio > viewRatio) {
+        scaleX = videoRatio / viewRatio
+        scaleY = 1f
+    } else {
+        scaleX = 1f
+        scaleY = viewRatio / videoRatio
+    }
+
+    val matrix = Matrix()
+    matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
+    textureView.setTransform(matrix)
+}
+
 @Composable
 private fun ColorGradePreviewOverlay(
     colorGrade: ColorGradeSettings,
     modifier: Modifier = Modifier
 ) {
-    // Translates warmth, exposure, contrast, and saturation into a live non-destructive preview wash
     val warmAlpha = (abs(colorGrade.warmth) * 0.28f).coerceIn(0f, 0.30f)
     val tintColor = when {
         colorGrade.warmth > 0.02f -> Color(0xFFFF9E44).copy(alpha = warmAlpha)
@@ -277,25 +328,13 @@ private fun ColorGradePreviewOverlay(
 
     Box(modifier = modifier) {
         if (tintColor.alpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(tintColor)
-            )
+            Box(modifier = Modifier.fillMaxSize().background(tintColor))
         }
         if (expColor.alpha > 0.005f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(expColor)
-            )
+            Box(modifier = Modifier.fillMaxSize().background(expColor))
         }
         if (desatAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF1A1E2E).copy(alpha = desatAlpha))
-            )
+            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1A1E2E).copy(alpha = desatAlpha)))
         }
     }
 }

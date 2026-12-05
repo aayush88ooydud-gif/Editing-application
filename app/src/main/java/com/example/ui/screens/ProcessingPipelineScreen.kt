@@ -112,7 +112,7 @@ fun ProcessingPipelineScreen(
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = Color(0x22FFFFFF),
+                        color = Color(0x667DD3FC),
                         style = Stroke(width = 6.dp.toPx())
                     )
                     rotate(spinAngle) {

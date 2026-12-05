@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -22,10 +29,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -164,7 +173,8 @@ fun CaptionsEditorPanel(
     onApplyPreset: (CaptionStyle) -> Unit,
     onUpdateStyle: ((CaptionStyle) -> CaptionStyle) -> Unit,
     onUpdateCaption: (String, String, Long, Long, Set<String>) -> Unit,
-    onAddCaption: (String) -> Unit,
+    onAddCaption: (String, String?) -> Unit,
+    onAutoPunctuateAll: () -> Unit,
     onDeleteCaption: (String) -> Unit,
     onSeekToMs: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -172,22 +182,57 @@ fun CaptionsEditorPanel(
     val style = uiState.editor.captionStyle
     var editingCaption by remember { mutableStateOf<CaptionSegment?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    var speechNotice by remember { mutableStateOf<String?>(null) }
+
+    val speechRecognizerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                speechNotice = null
+                onAddCaption(spoken, "Voice Auto-Caption")
+            }
+        }
+    }
+
+    val launchVoiceAutoCaption: () -> Unit = {
+        val localeTag = when (uiState.selectedLanguage) {
+            CaptionLanguage.HINDI, CaptionLanguage.HINGLISH -> "hi-IN"
+            CaptionLanguage.SPANISH -> "es-ES"
+            CaptionLanguage.FRENCH -> "fr-FR"
+            CaptionLanguage.JAPANESE -> "ja-JP"
+            CaptionLanguage.ENGLISH, CaptionLanguage.AUTO_DETECT -> "en-US"
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to auto-caption at playhead (${uiState.selectedLanguage.displayName})")
+        }
+        try {
+            speechNotice = null
+            speechRecognizerLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            speechNotice = "On-device speech recognizer is unavailable here. Use Auto-Generate or Add manually."
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Language & Style Presets
+        // Auto-Caption Action Deck & Language / Style Presets
         GlassCard {
             StudioSectionHeader(
                 title = "Multilingual Auto Captions",
-                subtitle = "Supports Hindi, English, Hinglish & international languages",
+                subtitle = "${uiState.editor.captions.size} synced lines • Hindi, English, Hinglish & more",
                 trailing = {
                     Surface(
                         onClick = { showAddDialog = true },
                         shape = RoundedCornerShape(10.dp),
-                        color = ElectricPurple.copy(alpha = 0.28f),
-                        border = BorderStroke(1.dp, NeonViolet),
+                        color = ElectricPurple,
+                        border = BorderStroke(1.dp, ElectricPurple),
                         modifier = Modifier.testTag("add_caption_button")
                     ) {
                         Row(
@@ -201,7 +246,75 @@ fun CaptionsEditorPanel(
                     }
                 }
             )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Primary Auto-Caption Controls: Voice Dictation + Auto-Generate + Auto-Punctuate
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GradientActionButton(
+                    text = "Voice Auto-Caption",
+                    icon = Icons.Rounded.Mic,
+                    onClick = launchVoiceAutoCaption,
+                    modifier = Modifier.weight(1f),
+                    testTag = "voice_auto_caption_button"
+                )
+                Surface(
+                    onClick = { onLanguageChange(uiState.selectedLanguage) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianElevated,
+                    border = BorderStroke(1.dp, Color(0x800284C7)),
+                    modifier = Modifier.testTag("auto_generate_captions_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Auto-Gen", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Spoken Language", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+                Surface(
+                    onClick = onAutoPunctuateAll,
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianElevated,
+                    border = BorderStroke(1.dp, Color(0x807DD3FC)),
+                    modifier = Modifier.testTag("auto_punctuate_captions_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Auto-Punctuate", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                    }
+                }
+            }
+
+            if (speechNotice != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = speechNotice ?: "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StudioAmber
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(CaptionLanguage.entries) { lang ->
@@ -211,10 +324,16 @@ fun CaptionsEditorPanel(
                         onClick = { onLanguageChange(lang) },
                         label = { Text(lang.displayName, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricBlue.copy(alpha = 0.34f),
+                            selectedContainerColor = ElectricBlue,
                             selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = ElectricBlue
                         )
                     )
                 }
@@ -231,10 +350,16 @@ fun CaptionsEditorPanel(
                         onClick = { onApplyPreset(preset) },
                         label = { Text(preset.presetName, style = MaterialTheme.typography.labelMedium) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricPurple.copy(alpha = 0.34f),
+                            selectedContainerColor = ElectricPurple,
                             selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = ElectricPurple
                         )
                     )
                 }
@@ -252,10 +377,16 @@ fun CaptionsEditorPanel(
                         onClick = { onUpdateStyle { it.copy(font = fontOpt, presetName = "Custom") } },
                         label = { Text(fontOpt.label, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CyanGlow.copy(alpha = 0.24f),
-                            selectedLabelColor = CyanGlow,
+                            selectedContainerColor = CyanGlow,
+                            selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = CyanGlow
                         )
                     )
                 }
@@ -270,10 +401,16 @@ fun CaptionsEditorPanel(
                         onClick = { onUpdateStyle { it.copy(animation = anim, presetName = "Custom") } },
                         label = { Text(anim.label, style = MaterialTheme.typography.labelSmall) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = NeonViolet.copy(alpha = 0.28f),
+                            selectedContainerColor = NeonViolet,
                             selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = NeonViolet
                         )
                     )
                 }
@@ -293,10 +430,16 @@ fun CaptionsEditorPanel(
                         label = { Text(pos.label, style = MaterialTheme.typography.labelSmall) },
                         modifier = Modifier.weight(1f),
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricBlue.copy(alpha = 0.30f),
+                            selectedContainerColor = ElectricBlue,
                             selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = ElectricBlue
                         )
                     )
                 }
@@ -320,7 +463,7 @@ fun CaptionsEditorPanel(
                                 .background(Color(hex))
                                 .border(
                                     width = if (active) 2.5.dp else 1.dp,
-                                    color = if (active) Color.White else Color(0x44FFFFFF),
+                                    color = if (active) TextPrimary else Color(0x807DD3FC),
                                     shape = CircleShape
                                 )
                                 .clickable { onUpdateStyle { it.copy(highlightColorArgb = hex, presetName = "Custom") } }
@@ -435,7 +578,7 @@ fun CaptionsEditorPanel(
                 TextButton(
                     onClick = {
                         if (newText.isNotBlank()) {
-                            onAddCaption(newText)
+                            onAddCaption(newText, null)
                             showAddDialog = false
                         }
                     }
@@ -451,6 +594,7 @@ fun CaptionsEditorPanel(
 @Composable
 fun SoundFxEditorPanel(
     uiState: ClipGenUiState,
+    getCurrentPlayheadMs: () -> Long,
     onPreviewSfx: (SoundEffectAsset) -> Unit,
     onStopPreview: () -> Unit,
     onOpenFullLibrary: () -> Unit,
@@ -582,7 +726,7 @@ fun SoundFxEditorPanel(
                     ) {
                         SmallTimingChip("-0.5s") { onMoveSfx(sfx.id, sfx.timestampMs - 500L) }
                         SmallTimingChip("+0.5s") { onMoveSfx(sfx.id, sfx.timestampMs + 500L) }
-                        SmallTimingChip("To Playhead") { onMoveSfx(sfx.id, uiState.playheadMs) }
+                        SmallTimingChip("To Playhead") { onMoveSfx(sfx.id, getCurrentPlayheadMs()) }
                         Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = "Vol ${(sfx.volume * 100).toInt()}%",
@@ -602,15 +746,18 @@ fun SoundFxEditorPanel(
         }
     }
 
-    // Quick Replace SFX Dialog
+    // Quick Replace SFX Dialog (scrollable across all 30 original SFX)
     replacingId?.let { targetId ->
         AlertDialog(
             onDismissRequest = { replacingId = null },
             containerColor = ObsidianSurface,
             title = { Text("Replace Sound Effect", color = TextPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SoundCatalog.soundEffects.take(12).forEach { candidate ->
+                LazyColumn(
+                    modifier = Modifier.height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(SoundCatalog.soundEffects, key = { it.id }) { candidate ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -736,7 +883,7 @@ fun MusicAndMixPanel(
                             .background(if (selected) accent.copy(alpha = 0.16f) else ObsidianElevated)
                             .border(
                                 1.dp,
-                                if (selected) accent else Color(0x22FFFFFF),
+                                if (selected) accent else Color(0x807DD3FC),
                                 RoundedCornerShape(12.dp)
                             )
                             .clickable { onSelectTrack(track.id) }
@@ -826,10 +973,16 @@ fun ColorGradeEditorPanel(
                     onClick = { onSelectPreset(preset) },
                     label = { Text(preset.label, style = MaterialTheme.typography.labelMedium) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ElectricPurple.copy(alpha = 0.34f),
+                        selectedContainerColor = ElectricPurple,
                         selectedLabelColor = Color.White,
                         containerColor = ObsidianElevated,
-                        labelColor = TextSecondary
+                        labelColor = TextPrimary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = Color(0x807DD3FC),
+                        selectedBorderColor = ElectricPurple
                     )
                 )
             }
@@ -911,7 +1064,7 @@ private fun SmallTimingChip(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(ObsidianElevated)
-            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(8.dp))
+            .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 5.dp)
     )

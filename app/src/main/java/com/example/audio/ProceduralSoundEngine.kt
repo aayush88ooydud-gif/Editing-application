@@ -450,10 +450,7 @@ class ProceduralSoundEngine {
         return out
     }
 
-    fun synthesizeMusicLoop(mood: MusicMood, durationMs: Long): FloatArray {
-        val count = ((durationMs.coerceIn(500L, 180_000L) * SAMPLE_RATE) / 1000L).toInt()
-        val out = FloatArray(count)
-
+    fun synthesizeMusicLoop(mood: MusicMood, durationMs: Long, seamlessLoop: Boolean = false): FloatArray {
         val bpm = when (mood) {
             MusicMood.UPBEAT_REELS -> 122.0
             MusicMood.CINEMATIC_EPIC -> 96.0
@@ -463,6 +460,14 @@ class ProceduralSoundEngine {
             MusicMood.GAMING_HYPE -> 132.0
         }
         val beatDuration = 60.0 / bpm
+        val effectiveDurationMs = if (seamlessLoop) {
+            // Exact 4-bar cycle (16 beats) for seamless zero-pop looping
+            (beatDuration * 16.0 * 1000.0).toLong().coerceIn(4000L, 16000L)
+        } else {
+            durationMs.coerceIn(500L, 180_000L)
+        }
+        val count = ((effectiveDurationMs * SAMPLE_RATE) / 1000L).toInt()
+        val out = FloatArray(count)
 
         // Chord root frequencies (4-bar loop)
         val progression = when (mood) {
@@ -476,6 +481,7 @@ class ProceduralSoundEngine {
 
         val isMinor = mood != MusicMood.LOFI_CHILL
         val thirdRatio = if (isMinor) 1.1892 else 1.2599
+        val edgeFadeSamples = if (seamlessLoop) (SAMPLE_RATE * 0.02).toInt() else 1
 
         for (i in 0 until count) {
             val t = i.toDouble() / SAMPLE_RATE
@@ -524,7 +530,13 @@ class ProceduralSoundEngine {
                 } else 0.0
             } else 0.0
 
-            out[i] = tanh((pad * 0.5 + bass + melody + kick) * 0.65).toFloat()
+            val loopEdgeEnv = if (seamlessLoop) {
+                val fi = if (i < edgeFadeSamples) i.toDouble() / edgeFadeSamples else 1.0
+                val fo = if (i >= count - edgeFadeSamples) (count - 1 - i).coerceAtLeast(0).toDouble() / edgeFadeSamples else 1.0
+                fi * fo
+            } else 1.0
+
+            out[i] = (tanh((pad * 0.5 + bass + melody + kick) * 0.65) * loopEdgeEnv).toFloat()
         }
         return out
     }

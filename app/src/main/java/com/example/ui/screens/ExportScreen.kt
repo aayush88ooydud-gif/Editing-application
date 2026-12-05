@@ -291,16 +291,16 @@ fun ExportScreen(
                                 onClick = { onSelectPlatformPreset(preset) },
                                 label = { Text(preset.label, style = MaterialTheme.typography.labelLarge) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricPurple.copy(alpha = 0.34f),
+                                    selectedContainerColor = ElectricPurple,
                                     selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = !isExporting,
                                     selected = selected,
-                                    borderColor = Color(0x26FFFFFF),
-                                    selectedBorderColor = CyanGlow
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = ElectricPurple
                                 )
                             )
                         }
@@ -332,10 +332,16 @@ fun ExportScreen(
                                 label = { Text(ratio.label.substringBefore(' '), style = MaterialTheme.typography.labelLarge) },
                                 modifier = Modifier.weight(1f),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricBlue.copy(alpha = 0.32f),
+                                    selectedContainerColor = ElectricBlue,
                                     selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = !isExporting,
+                                    selected = selected,
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = ElectricBlue
                                 )
                             )
                         }
@@ -357,10 +363,16 @@ fun ExportScreen(
                                 label = { Text(res.label.substringBefore(' '), style = MaterialTheme.typography.labelLarge) },
                                 modifier = Modifier.weight(1f),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CyanGlow.copy(alpha = 0.24f),
-                                    selectedLabelColor = CyanGlow,
+                                    selectedContainerColor = CyanGlow,
+                                    selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = !isExporting,
+                                    selected = selected,
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = CyanGlow
                                 )
                             )
                         }
@@ -378,10 +390,16 @@ fun ExportScreen(
                                 onClick = { onUpdateConfig { it.copy(quality = qual) } },
                                 label = { Text(qual.label, style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = NeonViolet.copy(alpha = 0.3f),
+                                    selectedContainerColor = NeonViolet,
                                     selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = !isExporting,
+                                    selected = selected,
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = NeonViolet
                                 )
                             )
                         }

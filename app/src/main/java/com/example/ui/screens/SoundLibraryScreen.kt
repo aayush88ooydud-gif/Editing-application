@@ -151,16 +151,16 @@ fun SoundLibraryScreen(
                         onClick = { mode = item },
                         label = { Text(item.label, style = MaterialTheme.typography.labelLarge) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricPurple.copy(alpha = 0.34f),
+                            selectedContainerColor = ElectricPurple,
                             selectedLabelColor = Color.White,
                             containerColor = ObsidianElevated,
-                            labelColor = TextSecondary
+                            labelColor = TextPrimary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = selected,
-                            borderColor = Color(0x26FFFFFF),
-                            selectedBorderColor = CyanGlow
+                            borderColor = Color(0x807DD3FC),
+                            selectedBorderColor = ElectricPurple
                         )
                     )
                 }
@@ -176,15 +176,22 @@ fun SoundLibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         item {
+                            val allSelected = selectedCategory == null
                             FilterChip(
-                                selected = selectedCategory == null,
+                                selected = allSelected,
                                 onClick = { selectedCategory = null },
                                 label = { Text("All Categories", style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CyanGlow.copy(alpha = 0.22f),
-                                    selectedLabelColor = CyanGlow,
+                                    selectedContainerColor = CyanGlow,
+                                    selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = allSelected,
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = CyanGlow
                                 )
                             )
                         }
@@ -196,10 +203,16 @@ fun SoundLibraryScreen(
                                 onClick = { selectedCategory = if (selected) null else cat },
                                 label = { Text(cat.displayName, style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = accent.copy(alpha = 0.22f),
-                                    selectedLabelColor = accent,
+                                    selectedContainerColor = accent,
+                                    selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = accent
                                 )
                             )
                         }
@@ -282,8 +295,8 @@ fun SoundLibraryScreen(
                                                 onBack()
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            color = ElectricPurple.copy(alpha = 0.32f),
-                                            border = BorderStroke(1.dp, NeonViolet)
+                                            color = ElectricPurple,
+                                            border = BorderStroke(1.dp, ElectricPurple)
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -370,8 +383,8 @@ fun SoundLibraryScreen(
                                                 onBack()
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (isSelected) StudioEmerald.copy(alpha = 0.28f) else ElectricPurple.copy(alpha = 0.28f),
-                                            border = BorderStroke(1.dp, if (isSelected) StudioEmerald else NeonViolet)
+                                            color = if (isSelected) StudioEmerald else ElectricPurple,
+                                            border = BorderStroke(1.dp, if (isSelected) StudioEmerald else ElectricPurple)
                                         ) {
                                             Text(
                                                 text = if (isSelected) "Active" else "Use",

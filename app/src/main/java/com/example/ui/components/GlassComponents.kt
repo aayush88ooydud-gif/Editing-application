@@ -82,7 +82,7 @@ fun GradientActionButton(
     val bgBrush = if (enabled) {
         ClipGenBrushes.primaryGradient
     } else {
-        Brush.horizontalGradient(listOf(Color(0xFF282B3E), Color(0xFF1F2233)))
+        Brush.horizontalGradient(listOf(Color(0xFFCBD5E1), Color(0xFFBAE6FD)))
     }
     Box(
         modifier = modifier
@@ -128,8 +128,8 @@ fun StudioChipBadge(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = accentColor.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
+        color = accentColor.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -167,8 +167,8 @@ fun AiFirebaseNoticeBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(StudioAmber.copy(alpha = 0.11f))
-            .border(1.dp, StudioAmber.copy(alpha = 0.35f), shape)
+            .background(StudioAmber.copy(alpha = 0.12f))
+            .border(1.dp, StudioAmber.copy(alpha = 0.42f), shape)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -182,7 +182,7 @@ fun AiFirebaseNoticeBanner(
         Text(
             text = notice,
             style = MaterialTheme.typography.bodySmall,
-            color = TextPrimary.copy(alpha = 0.92f),
+            color = TextPrimary,
             modifier = Modifier.weight(1f)
         )
         if (onDismiss != null) {
@@ -209,10 +209,10 @@ fun TimecodeBadge(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF0A0C16))
-            .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFFFFFFF))
+            .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(

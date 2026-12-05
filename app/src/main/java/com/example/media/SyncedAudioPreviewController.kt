@@ -17,8 +17,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Synchronizes real-time SFX triggers and adaptive dialogue-ducked background music playback
- * with ExoPlayer during Studio Preview.
+ * Synchronizes real-time SFX triggers and seamless bar-aligned dialogue-ducked background music
+ * playback with ExoPlayer during Studio Preview without blocking the UI thread.
  */
 class SyncedAudioPreviewController(
     private val soundEngine: ProceduralSoundEngine
@@ -52,20 +52,19 @@ class SyncedAudioPreviewController(
         musicMasterVolume: Float
     ) {
         if (!isPlaying) {
-            stopBgm()
+            if (bgmTrack != null || bgmJob != null) stopBgm()
             return
         }
 
-        // Reset fired markers if playback looped or scrubbed backwards
-        if (lastPositionMs >= 0L && positionMs + 250L < lastPositionMs) {
+        if (lastPositionMs >= 0L && positionMs + 300L < lastPositionMs) {
             firedSfxIds.clear()
         }
         lastPositionMs = positionMs
 
-        // 1. Trigger SFX whose timestamp we just crossed
+        // 1. Trigger SFX cleanly once per pass
         if (sfxMasterVolume > 0.02f) {
             for (sfx in placedSfx) {
-                if (sfx.id !in firedSfxIds && positionMs in sfx.timestampMs..(sfx.timestampMs + 260L)) {
+                if (sfx.id !in firedSfxIds && positionMs in sfx.timestampMs..(sfx.timestampMs + 220L)) {
                     firedSfxIds.add(sfx.id)
                     val duckFactor = if (sfx.duckedForDialogue) 0.6f else 1f
                     soundEngine.triggerOneShotSfx(
@@ -77,10 +76,10 @@ class SyncedAudioPreviewController(
             }
         }
 
-        // 2. Manage live adaptive ducked BGM loop
+        // 2. Smooth adaptive ducked BGM loop
         val trackId = musicPlacement.trackId
         if (trackId == null || musicMasterVolume <= 0.02f || musicPlacement.volume <= 0.02f) {
-            stopBgm()
+            if (bgmTrack != null || bgmJob != null) stopBgm()
             return
         }
 
@@ -88,15 +87,18 @@ class SyncedAudioPreviewController(
         val duck = if (musicPlacement.autoDucking && isSpeaking) {
             1f - (musicPlacement.duckingStrength * 0.65f)
         } else 1f
-        val swell = if (musicPlacement.swellTimestampsMs.any { abs(it - positionMs) < 900L }) 1.2f else 1f
+        val swell = if (musicPlacement.swellTimestampsMs.any { abs(it - positionMs) < 900L }) 1.18f else 1f
         val targetGain = (musicPlacement.volume * musicMasterVolume * duck * swell).coerceIn(0.02f, 0.95f)
-        currentGain = targetGain
+        // Smooth volume ramp to prevent zipper/click noise
+        currentGain += (targetGain - currentGain) * 0.25f
         try {
             bgmTrack?.setVolume(currentGain)
         } catch (_: Exception) {
         }
 
-        if (bgmTrack == null || currentBgmTrackId != trackId) {
+        if (currentBgmTrackId != trackId && bgmJob == null) {
+            startBgmLoop(trackId)
+        } else if (currentBgmTrackId != trackId) {
             startBgmLoop(trackId)
         }
     }
@@ -107,7 +109,11 @@ class SyncedAudioPreviewController(
         currentBgmTrackId = trackId
 
         bgmJob = scope.launch {
-            val samples = soundEngine.synthesizeMusicLoop(asset.mood, durationMs = 8000L)
+            val samples = soundEngine.synthesizeMusicLoop(
+                mood = asset.mood,
+                durationMs = 8000L,
+                seamlessLoop = true
+            )
             val pcm = ShortArray(samples.size) { i ->
                 (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
             }
@@ -131,10 +137,15 @@ class SyncedAudioPreviewController(
                             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                             .build()
                     )
-                    .setBufferSizeInBytes(maxOf(minBuf * 2, 8192))
+                    .setBufferSizeInBytes(maxOf(minBuf * 2, 16384))
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
             } catch (_: Exception) {
+                return@launch
+            }
+
+            if (!isActive) {
+                try { track.release() } catch (_: Exception) {}
                 return@launch
             }
 
@@ -154,6 +165,8 @@ class SyncedAudioPreviewController(
             } catch (_: Exception) {
             } finally {
                 try {
+                    track.pause()
+                    track.flush()
                     track.stop()
                     track.release()
                 } catch (_: Exception) {
@@ -163,17 +176,22 @@ class SyncedAudioPreviewController(
     }
 
     fun stopBgm() {
-        bgmJob?.cancel()
+        val jobToCancel = bgmJob
+        val trackToStop = bgmTrack
         bgmJob = null
-        currentBgmTrackId = null
-        val t = bgmTrack
         bgmTrack = null
-        try {
-            t?.pause()
-            t?.flush()
-            t?.stop()
-            t?.release()
-        } catch (_: Exception) {
+        currentBgmTrackId = null
+        jobToCancel?.cancel()
+        if (trackToStop != null) {
+            scope.launch {
+                try {
+                    trackToStop.pause()
+                    trackToStop.flush()
+                    trackToStop.stop()
+                    trackToStop.release()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

@@ -97,6 +97,7 @@ fun HomeDashboardScreen(
     uiState: ClipGenUiState,
     aiStatusNotice: String,
     onVideoSelected: (Uri) -> Unit,
+    onAutoCaptionVideoSelected: (Uri) -> Unit,
     onLanguageSelected: (CaptionLanguage) -> Unit,
     onPlatformPresetSelected: (ExportPlatformPreset) -> Unit,
     onOpenSoundLibrary: () -> Unit,
@@ -106,12 +107,16 @@ fun HomeDashboardScreen(
 ) {
     val context = LocalContext.current
     var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    var launchIntoCaptions by remember { mutableStateOf(false) }
 
     // Zero-permission Android Photo Picker for videos
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) onVideoSelected(uri)
+        if (uri != null) {
+            if (launchIntoCaptions) onAutoCaptionVideoSelected(uri) else onVideoSelected(uri)
+        }
+        launchIntoCaptions = false
     }
 
     // Zero-permission SAF Document Picker specifically supporting MP4, MOV, and WebM
@@ -241,33 +246,31 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Hero Studio Upload Card with generated studio visual art
+            // Hero Studio Upload Card with light sky-blue studio visual art
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
                         .border(1.dp, ClipGenBrushes.glassBorderGradient, RoundedCornerShape(24.dp))
-                        .background(ObsidianElevated)
+                        .background(Color.White)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_studio_hero_1796470153332),
-                        contentDescription = "ClipGen AI Studio banner",
+                        painter = painterResource(id = R.drawable.img_sky_studio_hero_1796472318533),
+                        contentDescription = "ClipGen AI Sky Blue Studio banner",
                         contentScale = ContentScale.Crop,
-                        alpha = 0.52f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(255.dp)
+                        alpha = 0.90f,
+                        modifier = Modifier.matchParentSize()
                     )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(255.dp)
+                            .matchParentSize()
                             .background(
-                                Brush.verticalGradient(
+                                Brush.horizontalGradient(
                                     colors = listOf(
-                                        ObsidianBlack.copy(alpha = 0.35f),
-                                        ObsidianBlack.copy(alpha = 0.88f)
+                                        Color(0xEEFFFFFF),
+                                        Color(0xD8F0F9FF),
+                                        Color(0x55E0F2FE)
                                     )
                                 )
                             )
@@ -289,7 +292,7 @@ fun HomeDashboardScreen(
                                 icon = Icons.Rounded.AutoAwesome
                             )
                             StudioChipBadge(
-                                text = "1080p Export",
+                                text = "Auto Captions • 1080p",
                                 accentColor = NeonViolet
                             )
                         }
@@ -301,22 +304,40 @@ fun HomeDashboardScreen(
                         )
 
                         Text(
-                            text = "Upload your video for automatic scene pacing, multilingual animated captions, context-aware sound effects, ducked music, and cinematic color grading.",
+                            text = "Upload your video for instant Auto Captions (Hindi, English, Hinglish), context-aware sound effects, ducked music, and cinematic color grading.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
 
-                        GradientActionButton(
-                            text = "Upload Video from Gallery",
-                            icon = Icons.Rounded.UploadFile,
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-                                )
-                            },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            testTag = "upload_gallery_button"
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            GradientActionButton(
+                                text = "Upload Video",
+                                icon = Icons.Rounded.UploadFile,
+                                onClick = {
+                                    launchIntoCaptions = false
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = "upload_gallery_button"
+                            )
+                            GradientActionButton(
+                                text = "Auto Captions",
+                                icon = Icons.Rounded.Subtitles,
+                                onClick = {
+                                    launchIntoCaptions = true
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
+                                testTag = "home_auto_caption_button"
+                            )
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -384,16 +405,16 @@ fun HomeDashboardScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricPurple.copy(alpha = 0.28f),
+                                    selectedContainerColor = ElectricPurple,
                                     selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = Color(0x26FFFFFF),
-                                    selectedBorderColor = CyanGlow
+                                    borderColor = Color(0x807DD3FC),
+                                    selectedBorderColor = ElectricPurple
                                 ),
                                 modifier = Modifier.testTag("preset_${preset.name.lowercase()}")
                             )
@@ -431,15 +452,15 @@ fun HomeDashboardScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricBlue.copy(alpha = 0.30f),
+                                    selectedContainerColor = NeonViolet,
                                     selectedLabelColor = Color.White,
                                     containerColor = ObsidianElevated,
-                                    labelColor = TextSecondary
+                                    labelColor = TextPrimary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = Color(0x22FFFFFF),
+                                    borderColor = Color(0x807DD3FC),
                                     selectedBorderColor = NeonViolet
                                 )
                             )
@@ -473,7 +494,7 @@ fun HomeDashboardScreen(
                                     .width(118.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(ObsidianElevated)
-                                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(14.dp))
                                     .padding(11.dp)
                             ) {
                                 Text(
@@ -516,11 +537,12 @@ fun HomeDashboardScreen(
                         modifier = Modifier.weight(1f)
                     )
                     CapabilityTile(
-                        title = "Hinglish Captions",
-                        subtitle = "Animated word sync",
+                        title = "Auto Captions",
+                        subtitle = "Hinglish + voice sync",
                         icon = Icons.Rounded.Subtitles,
                         accent = CyanGlow,
                         onClick = {
+                            launchIntoCaptions = true
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                             )
@@ -619,8 +641,8 @@ private fun SecondaryGlassAction(
         modifier = modifier
             .height(48.dp)
             .clip(shape)
-            .background(Color(0xCC12162A))
-            .border(1.dp, Color(0x36FFFFFF), shape)
+            .background(Color(0xEEFFFFFF))
+            .border(1.dp, Color(0x997DD3FC), shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

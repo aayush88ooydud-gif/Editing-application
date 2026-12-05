@@ -3,21 +3,21 @@ package com.example.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val ClipGenDarkColorScheme = darkColorScheme(
-    primary = NeonViolet,
+private val ClipGenSkyLightColorScheme = lightColorScheme(
+    primary = ElectricPurple,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF2E1065),
-    onPrimaryContainer = Color(0xFFE9D5FF),
-    secondary = CyanGlow,
-    onSecondary = ObsidianBlack,
-    secondaryContainer = Color(0xFF0E2A47),
-    onSecondaryContainer = Color(0xFFCFFAFE),
+    primaryContainer = Color(0xFFE0F2FE),
+    onPrimaryContainer = Color(0xFF0C4A6E),
+    secondary = NeonViolet,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFBAE6FD),
+    onSecondaryContainer = Color(0xFF082F49),
     tertiary = NeonMagenta,
     onTertiary = Color.White,
     background = ObsidianBlack,
@@ -27,7 +27,7 @@ private val ClipGenDarkColorScheme = darkColorScheme(
     surfaceVariant = ObsidianElevated,
     onSurfaceVariant = TextSecondary,
     outline = GlassBorder,
-    outlineVariant = Color(0x26FFFFFF),
+    outlineVariant = SubtleHairline,
     error = StudioCrimson,
     onError = Color.White
 )
@@ -41,30 +41,30 @@ private val ClipGenShapes = Shapes(
 
 object ClipGenBrushes {
     val primaryGradient = Brush.horizontalGradient(
-        colors = listOf(ElectricPurple, DeepIndigo, ElectricBlue, CyanGlow)
+        colors = listOf(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF2563EB))
     )
 
     val subtleAccentGradient = Brush.horizontalGradient(
         colors = listOf(
-            ElectricPurple.copy(alpha = 0.24f),
-            ElectricBlue.copy(alpha = 0.20f),
-            CyanGlow.copy(alpha = 0.16f)
+            Color(0xFFBAE6FD).copy(alpha = 0.72f),
+            Color(0xFFE0F2FE).copy(alpha = 0.85f),
+            Color(0xFFCFFAFE).copy(alpha = 0.75f)
         )
     )
 
     val glassBorderGradient = Brush.linearGradient(
         colors = listOf(
-            NeonViolet.copy(alpha = 0.42f),
-            CyanGlow.copy(alpha = 0.30f),
-            Color.White.copy(alpha = 0.08f)
+            Color(0xFF7DD3FC).copy(alpha = 0.85f),
+            Color(0xFF38BDF8).copy(alpha = 0.55f),
+            Color(0xFFBAE6FD).copy(alpha = 0.75f)
         )
     )
 
     val studioAmbientBackdrop = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFF0B0A1A),
-            ObsidianBlack,
-            Color(0xFF060914)
+            Color(0xFFD9F0FF),
+            Color(0xFFEEF8FF),
+            Color(0xFFF7FCFF)
         )
     )
 }
@@ -72,7 +72,7 @@ object ClipGenBrushes {
 @Composable
 fun ClipGenTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ClipGenDarkColorScheme,
+        colorScheme = ClipGenSkyLightColorScheme,
         typography = ClipGenTypography,
         shapes = ClipGenShapes,
         content = content

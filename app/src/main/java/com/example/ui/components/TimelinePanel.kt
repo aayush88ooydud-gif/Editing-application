@@ -98,9 +98,8 @@ fun MultiTrackTimelinePanel(
             Surface(
                 onClick = onSplitAtPlayhead,
                 shape = RoundedCornerShape(8.dp),
-                color = ElectricPurple.copy(alpha = 0.25f),
+                color = ElectricPurple,
                 modifier = Modifier
-                    .border(1.dp, NeonViolet.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                     .testTag("split_clip_button")
             ) {
                 Row(
@@ -131,8 +130,8 @@ fun MultiTrackTimelinePanel(
                 .fillMaxWidth()
                 .height(112.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF080A12))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
+                .background(Color(0xFFE6F4FF))
+                .border(1.dp, Color(0x997DD3FC), RoundedCornerShape(12.dp))
                 .pointerInput(totalMs) {
                     detectTapGestures { offset ->
                         val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
@@ -205,7 +204,7 @@ fun MultiTrackTimelinePanel(
                     val w = size.width
                     val h = size.height
                     drawRoundRect(
-                        color = Color(0x16FFFFFF),
+                        color = Color(0x240284C7),
                         size = size,
                         cornerRadius = CornerRadius(4f, 4f)
                     )
@@ -213,7 +212,7 @@ fun MultiTrackTimelinePanel(
                         val sx = (cap.startMs.toFloat() / totalMs) * w
                         val ex = (cap.endMs.toFloat() / totalMs) * w
                         drawRoundRect(
-                            color = CyanGlow.copy(alpha = 0.72f),
+                            color = Color(0xFF0284C7).copy(alpha = 0.85f),
                             topLeft = Offset(sx, 2f),
                             size = Size((ex - sx).coerceAtLeast(6f), h - 4f),
                             cornerRadius = CornerRadius(4f, 4f)
@@ -231,7 +230,7 @@ fun MultiTrackTimelinePanel(
                     val w = size.width
                     val h = size.height
                     drawRoundRect(
-                        color = Color(0x14FFFFFF),
+                        color = Color(0x1E0284C7),
                         size = size,
                         cornerRadius = CornerRadius(4f, 4f)
                     )
@@ -239,7 +238,7 @@ fun MultiTrackTimelinePanel(
                         val sx = (sfx.timestampMs.toFloat() / totalMs) * w
                         val durW = ((sfx.durationMs.toFloat() / totalMs) * w).coerceAtLeast(10.dp.toPx())
                         drawRoundRect(
-                            color = Color(sfx.category.accentHex).copy(alpha = 0.88f),
+                            color = Color(sfx.category.accentHex).copy(alpha = 0.90f),
                             topLeft = Offset(sx, 2f),
                             size = Size(durW.coerceAtMost(w - sx), h - 4f),
                             cornerRadius = CornerRadius(5f, 5f)
@@ -263,7 +262,7 @@ fun MultiTrackTimelinePanel(
                             val barH = (amp * h * 0.9f).coerceAtLeast(2f)
                             val isSpeech = metadata.speechActivity.getOrNull(idx) == true
                             drawRect(
-                                color = if (isSpeech) NeonViolet.copy(alpha = 0.85f) else Color(0xFF3B82F6).copy(alpha = 0.55f),
+                                color = if (isSpeech) Color(0xFF0284C7) else Color(0xFF38BDF8).copy(alpha = 0.72f),
                                 topLeft = Offset(idx * barW + 1f, (h - barH) / 2f),
                                 size = Size((barW - 2f).coerceAtLeast(1.5f), barH)
                             )
@@ -271,7 +270,7 @@ fun MultiTrackTimelinePanel(
                     }
                     if (musicPlacement.trackId != null) {
                         drawLine(
-                            color = StudioEmerald.copy(alpha = 0.7f),
+                            color = StudioEmerald,
                             start = Offset(0f, h - 3f),
                             end = Offset(w, h - 3f),
                             strokeWidth = 2.dp.toPx()
@@ -284,14 +283,14 @@ fun MultiTrackTimelinePanel(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val x = (playheadMs.toFloat() / totalMs).coerceIn(0f, 1f) * size.width
                 drawLine(
-                    color = Color.White,
+                    color = Color(0xFF0B1F3A),
                     start = Offset(x, 0f),
                     end = Offset(x, size.height),
                     strokeWidth = 2.dp.toPx()
                 )
                 drawCircle(
-                    color = CyanGlow,
-                    radius = 5.dp.toPx(),
+                    color = Color(0xFF0284C7),
+                    radius = 5.5.dp.toPx(),
                     center = Offset(x, 6.dp.toPx())
                 )
             }
@@ -306,7 +305,7 @@ fun MultiTrackTimelinePanel(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(ObsidianElevated)
-                            .border(1.dp, Color(0x28FFFFFF), RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)

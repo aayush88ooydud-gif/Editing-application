@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AspectRatioPreset
 import com.example.model.CaptionLanguage
 import com.example.model.CaptionStyle
@@ -73,17 +75,20 @@ import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricPurple
 import com.example.ui.theme.GlassFill
 import com.example.ui.theme.NeonViolet
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.formatTimecode
 import com.example.viewmodel.ClipGenUiState
+import com.example.viewmodel.SeekCommand
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun EditorStudioScreen(
     uiState: ClipGenUiState,
+    playheadMsFlow: StateFlow<Long>,
+    seekCommandFlow: StateFlow<SeekCommand?>,
     aiStatusNotice: String,
     onBack: () -> Unit,
     onUndo: () -> Unit,
@@ -103,7 +108,8 @@ fun EditorStudioScreen(
     onApplyCaptionPreset: (CaptionStyle) -> Unit,
     onUpdateCaptionStyle: ((CaptionStyle) -> CaptionStyle) -> Unit,
     onUpdateCaption: (String, String, Long, Long, Set<String>) -> Unit,
-    onAddCaption: (String) -> Unit,
+    onAddCaption: (String, String?) -> Unit,
+    onAutoPunctuateCaptions: () -> Unit,
     onDeleteCaption: (String) -> Unit,
     onPreviewSfx: (SoundEffectAsset) -> Unit,
     onPreviewMusic: (MusicTrackAsset) -> Unit,
@@ -138,7 +144,7 @@ fun EditorStudioScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -229,17 +235,35 @@ fun EditorStudioScreen(
             }
         }
 
-        // Scrollable Studio Workspace (Preview + Transport + Timeline + Active Tool Panel)
+        // Pinned Studio Deck: Preview + Transport (isolated high-frequency playhead scope!)
+        // Keeps the TextureView steady and visible while scrolling tool controls below.
+        PinnedPreviewDeck(
+            uiState = uiState,
+            playheadMsFlow = playheadMsFlow,
+            seekCommandFlow = seekCommandFlow,
+            onTogglePlay = onTogglePlay,
+            onSetPlaying = onSetPlaying,
+            onSeekMs = onSeekMs,
+            onAspectRatioChange = onAspectRatioChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 760.dp)
+                .padding(horizontal = 12.dp)
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Scrollable Timeline + Active Tool Inspector Panel (never recomposes on 30fps playback ticks!)
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .widthIn(max = 760.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (!uiState.isAiNoticeDismissed) {
-                item {
+                item(key = "ai_notice") {
                     AiFirebaseNoticeBanner(
                         notice = aiStatusNotice,
                         onDismiss = onDismissAiNotice
@@ -247,98 +271,16 @@ fun EditorStudioScreen(
                 }
             }
 
-            // Live Media3 Video Preview + Animated Captions + Color Grade
-            item {
-                VideoPreviewStage(
-                    videoUri = metadata.uri,
-                    aspectRatio = uiState.editor.aspectRatio,
-                    isPlaying = uiState.isPlaying,
-                    playheadMs = uiState.playheadMs,
-                    dialogueVolume = uiState.editor.dialogueVolume,
-                    captions = uiState.editor.captions,
-                    captionStyle = uiState.editor.captionStyle,
-                    colorGrade = uiState.editor.colorGrade,
-                    showBeforeColor = uiState.showBeforeColor,
-                    onPlayheadUpdated = { pos -> onSeekMs(pos, false) },
-                    onPlaybackEnded = { onSetPlaying(false) },
-                    onTogglePlay = onTogglePlay
-                )
-            }
-
-            // Playback Transport & Quick Aspect Ratio Bar
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    TimecodeBadge(
-                        current = formatTimecode(uiState.playheadMs),
-                        total = formatTimecode(metadata.durationMs)
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(
-                            onClick = { onSeekMs((uiState.playheadMs - 2000L).coerceAtLeast(0L), true) }
-                        ) {
-                            Icon(Icons.Rounded.Replay5, contentDescription = "Back 2 seconds", tint = TextPrimary)
-                        }
-                        IconButton(
-                            onClick = onTogglePlay,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(ClipGenBrushes.primaryGradient)
-                                .testTag("studio_play_pause_button")
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onSeekMs((uiState.playheadMs + 2000L).coerceAtMost(metadata.durationMs), true) }
-                        ) {
-                            Icon(Icons.Rounded.Forward5, contentDescription = "Forward 2 seconds", tint = TextPrimary)
-                        }
-                    }
-
-                    // Aspect Ratio Quick Switcher
-                    Surface(
-                        onClick = {
-                            val entries = AspectRatioPreset.entries
-                            val nextIdx = (entries.indexOf(uiState.editor.aspectRatio) + 1) % entries.size
-                            onAspectRatioChange(entries[nextIdx])
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        color = ObsidianElevated,
-                        border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.45f)),
-                        modifier = Modifier.testTag("studio_aspect_ratio_toggle")
-                    ) {
-                        Text(
-                            text = uiState.editor.aspectRatio.label.substringBefore(' '),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = CyanGlow,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            // Multi-Track Interactive Timeline
-            item {
+            // Multi-Track Interactive Timeline (reads playhead in its own scope)
+            item(key = "timeline") {
+                val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
                 MultiTrackTimelinePanel(
                     metadata = metadata,
                     clips = uiState.editor.clips,
                     captions = uiState.editor.captions,
                     placedSfx = uiState.editor.placedSfx,
                     musicPlacement = uiState.editor.musicPlacement,
-                    playheadMs = uiState.playheadMs,
+                    playheadMs = playheadMs,
                     onSeekMs = { ms -> onSeekMs(ms, true) },
                     onSplitAtPlayhead = onSplitClip,
                     onTrimClip = onTrimClip,
@@ -346,8 +288,8 @@ fun EditorStudioScreen(
                 )
             }
 
-            // Active Tool Inspector Panel
-            item {
+            // Active Tool Inspector Panel (0 recompositions during playback -> smooth sliders & taps!)
+            item(key = "tool_panel_${uiState.activeToolTab.name}") {
                 when (uiState.activeToolTab) {
                     EditorToolTab.AI_INSIGHTS -> AiInsightsPanel(
                         uiState = uiState,
@@ -361,12 +303,14 @@ fun EditorStudioScreen(
                         onUpdateStyle = onUpdateCaptionStyle,
                         onUpdateCaption = onUpdateCaption,
                         onAddCaption = onAddCaption,
+                        onAutoPunctuateAll = onAutoPunctuateCaptions,
                         onDeleteCaption = onDeleteCaption,
                         onSeekToMs = { ms -> onSeekMs(ms, true) }
                     )
 
                     EditorToolTab.SOUND_FX -> SoundFxEditorPanel(
                         uiState = uiState,
+                        getCurrentPlayheadMs = { playheadMsFlow.value },
                         onPreviewSfx = onPreviewSfx,
                         onStopPreview = onStopPreview,
                         onOpenFullLibrary = onOpenSoundLibrary,
@@ -403,13 +347,13 @@ fun EditorStudioScreen(
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
 
-        // Bottom Glassmorphism Tool Dock
+        // Bottom Sky Blue Daylight Glass Tool Dock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
                 .background(GlassFill)
-                .border(1.dp, Color(0x22FFFFFF))
+                .border(1.dp, Color(0x807DD3FC))
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -426,7 +370,7 @@ fun EditorStudioScreen(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) ElectricPurple.copy(alpha = 0.25f) else Color.Transparent)
+                        .background(if (selected) ObsidianElevated else Color.Transparent)
                         .border(
                             width = if (selected) 1.dp else 0.dp,
                             color = if (selected) NeonViolet.copy(alpha = 0.7f) else Color.Transparent,
@@ -440,7 +384,7 @@ fun EditorStudioScreen(
                     Icon(
                         imageVector = icon,
                         contentDescription = tab.label,
-                        tint = if (selected) CyanGlow else TextSecondary,
+                        tint = if (selected) ElectricPurple else TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -448,10 +392,110 @@ fun EditorStudioScreen(
                         text = tab.label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) Color.White else TextSecondary,
+                        color = if (selected) ElectricPurple else TextSecondary,
                         maxLines = 1
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PinnedPreviewDeck(
+    uiState: ClipGenUiState,
+    playheadMsFlow: StateFlow<Long>,
+    seekCommandFlow: StateFlow<SeekCommand?>,
+    onTogglePlay: () -> Unit,
+    onSetPlaying: (Boolean) -> Unit,
+    onSeekMs: (Long, Boolean) -> Unit,
+    onAspectRatioChange: (AspectRatioPreset) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val metadata = uiState.videoMetadata ?: return
+    val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
+    val seekCommand by seekCommandFlow.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        VideoPreviewStage(
+            videoUri = metadata.uri,
+            aspectRatio = uiState.editor.aspectRatio,
+            isPlaying = uiState.isPlaying,
+            playheadMs = playheadMs,
+            seekCommand = seekCommand,
+            dialogueVolume = uiState.editor.dialogueVolume,
+            captions = uiState.editor.captions,
+            captionStyle = uiState.editor.captionStyle,
+            colorGrade = uiState.editor.colorGrade,
+            showBeforeColor = uiState.showBeforeColor,
+            onPlayheadUpdated = { pos -> onSeekMs(pos, false) },
+            onPlaybackEnded = { onSetPlaying(false) },
+            onTogglePlay = onTogglePlay,
+            stageHeight = 216.dp
+        )
+
+        // Playback Transport & Aspect Ratio Switcher
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            TimecodeBadge(
+                current = formatTimecode(playheadMs),
+                total = formatTimecode(metadata.durationMs)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                IconButton(
+                    onClick = { onSeekMs((playheadMs - 2000L).coerceAtLeast(0L), true) }
+                ) {
+                    Icon(Icons.Rounded.Replay5, contentDescription = "Back 2 seconds", tint = TextPrimary)
+                }
+                IconButton(
+                    onClick = onTogglePlay,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(ClipGenBrushes.primaryGradient)
+                        .testTag("studio_play_pause_button")
+                ) {
+                    Icon(
+                        imageVector = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { onSeekMs((playheadMs + 2000L).coerceAtMost(metadata.durationMs), true) }
+                ) {
+                    Icon(Icons.Rounded.Forward5, contentDescription = "Forward 2 seconds", tint = TextPrimary)
+                }
+            }
+
+            Surface(
+                onClick = {
+                    val entries = AspectRatioPreset.entries
+                    val nextIdx = (entries.indexOf(uiState.editor.aspectRatio) + 1) % entries.size
+                    onAspectRatioChange(entries[nextIdx])
+                },
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianElevated,
+                border = BorderStroke(1.dp, CyanGlow.copy(alpha = 0.45f)),
+                modifier = Modifier.testTag("studio_aspect_ratio_toggle")
+            ) {
+                Text(
+                    text = uiState.editor.aspectRatio.label.substringBefore(' '),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = CyanGlow,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                )
             }
         }
     }

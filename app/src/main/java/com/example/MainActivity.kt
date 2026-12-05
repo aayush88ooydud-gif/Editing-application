@@ -31,8 +31,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         setContent {
             ClipGenTheme {
@@ -54,33 +54,37 @@ private fun ClipGenApp(
         containerColor = ObsidianBlack,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
-        Crossfade(
-            targetState = uiState.currentScreen,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            label = "screen_transition"
-        ) { screen ->
-            when (screen) {
-                AppScreen.HOME -> HomeDashboardScreen(
-                    uiState = uiState,
-                    aiStatusNotice = viewModel.aiStatusNotice,
-                    onVideoSelected = viewModel::importAndAnalyzeVideo,
-                    onLanguageSelected = viewModel::setPreferredLanguage,
-                    onPlatformPresetSelected = viewModel::selectPresetAndImportHint,
-                    onOpenSoundLibrary = viewModel::openSoundLibrary,
-                    onDeleteRecent = viewModel::deleteRecentProject,
-                    onDismissError = viewModel::clearError
-                )
+        when (uiState.currentScreen) {
+            AppScreen.HOME -> HomeDashboardScreen(
+                uiState = uiState,
+                aiStatusNotice = viewModel.aiStatusNotice,
+                onVideoSelected = { uri -> viewModel.importAndAnalyzeVideo(uri) },
+                onAutoCaptionVideoSelected = { uri ->
+                    viewModel.importAndAnalyzeVideo(uri, com.example.model.EditorToolTab.CAPTIONS)
+                },
+                onLanguageSelected = viewModel::setPreferredLanguage,
+                onPlatformPresetSelected = viewModel::selectPresetAndImportHint,
+                onOpenSoundLibrary = viewModel::openSoundLibrary,
+                onDeleteRecent = viewModel::deleteRecentProject,
+                onDismissError = viewModel::clearError,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
 
-                AppScreen.ANALYZING -> ProcessingPipelineScreen(
-                    progress = uiState.analysisProgress,
-                    onCancel = viewModel::navigateBack
-                )
+            AppScreen.ANALYZING -> ProcessingPipelineScreen(
+                progress = uiState.analysisProgress,
+                onCancel = viewModel::navigateBack,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
 
-                AppScreen.STUDIO -> EditorStudioScreen(
-                    uiState = uiState,
-                    aiStatusNotice = viewModel.aiStatusNotice,
+            AppScreen.STUDIO -> EditorStudioScreen(
+                uiState = uiState,
+                playheadMsFlow = viewModel.playheadMs,
+                seekCommandFlow = viewModel.seekCommand,
+                aiStatusNotice = viewModel.aiStatusNotice,
                     onBack = viewModel::navigateBack,
                     onUndo = viewModel::undo,
                     onRedo = viewModel::redo,
@@ -99,7 +103,8 @@ private fun ClipGenApp(
                     onApplyCaptionPreset = viewModel::applyCaptionPreset,
                     onUpdateCaptionStyle = viewModel::updateCaptionStyle,
                     onUpdateCaption = viewModel::updateCaptionSegment,
-                    onAddCaption = viewModel::addCaptionAtPlayhead,
+                    onAddCaption = { text, source -> viewModel.addCaptionAtPlayhead(text, source) },
+                    onAutoPunctuateCaptions = viewModel::autoPunctuateAllCaptions,
                     onDeleteCaption = viewModel::deleteCaption,
                     onPreviewSfx = viewModel::previewSoundEffect,
                     onPreviewMusic = viewModel::previewMusicTrack,
@@ -117,31 +122,39 @@ private fun ClipGenApp(
                     onSfxMasterChange = viewModel::setSfxMasterVolume,
                     onMusicMasterChange = viewModel::setMusicMasterVolume,
                     onSelectColorPreset = viewModel::selectColorPreset,
-                    onUpdateColorGrade = viewModel::updateColorGrade
+                    onUpdateColorGrade = viewModel::updateColorGrade,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
                 )
 
-                AppScreen.EXPORT -> ExportScreen(
-                    uiState = uiState,
-                    exportState = exportState,
-                    onSelectPlatformPreset = viewModel::selectExportPlatformPreset,
-                    onUpdateConfig = viewModel::updateExportConfig,
-                    onStartExport = viewModel::startVideoExport,
-                    onCancelExport = viewModel::cancelVideoExport,
-                    onBack = viewModel::navigateBack
-                )
+            AppScreen.EXPORT -> ExportScreen(
+                uiState = uiState,
+                exportState = exportState,
+                onSelectPlatformPreset = viewModel::selectExportPlatformPreset,
+                onUpdateConfig = viewModel::updateExportConfig,
+                onStartExport = viewModel::startVideoExport,
+                onCancelExport = viewModel::cancelVideoExport,
+                onBack = viewModel::navigateBack,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
 
-                AppScreen.SOUND_LIBRARY -> SoundLibraryScreen(
-                    previewingSoundId = uiState.previewingSoundId,
-                    hasActiveVideo = uiState.videoMetadata != null,
-                    selectedMusicTrackId = uiState.editor.musicPlacement.trackId,
-                    onPreviewSfx = viewModel::previewSoundEffect,
-                    onPreviewMusic = viewModel::previewMusicTrack,
-                    onStopPreview = viewModel::stopSoundPreview,
-                    onAddSfxToTimeline = viewModel::addSfxAtPlayhead,
-                    onSelectMusicForTimeline = { track -> viewModel.selectMusicTrack(track.id) },
-                    onBack = viewModel::navigateBack
-                )
-            }
+            AppScreen.SOUND_LIBRARY -> SoundLibraryScreen(
+                previewingSoundId = uiState.previewingSoundId,
+                hasActiveVideo = uiState.videoMetadata != null,
+                selectedMusicTrackId = uiState.editor.musicPlacement.trackId,
+                onPreviewSfx = viewModel::previewSoundEffect,
+                onPreviewMusic = viewModel::previewMusicTrack,
+                onStopPreview = viewModel::stopSoundPreview,
+                onAddSfxToTimeline = viewModel::addSfxAtPlayhead,
+                onSelectMusicForTimeline = { track -> viewModel.selectMusicTrack(track.id) },
+                onBack = viewModel::navigateBack,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
         }
     }
 }

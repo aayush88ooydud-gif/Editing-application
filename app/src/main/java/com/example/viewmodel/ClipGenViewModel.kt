@@ -48,6 +48,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+data class SeekCommand(val positionMs: Long, val nonce: Long)
+
 data class ClipGenUiState(
     val currentScreen: AppScreen = AppScreen.HOME,
     val previousScreen: AppScreen = AppScreen.HOME,
@@ -59,7 +61,6 @@ data class ClipGenUiState(
     val errorMessage: String? = null,
     val activeToolTab: EditorToolTab = EditorToolTab.AI_INSIGHTS,
     val isPlaying: Boolean = false,
-    val playheadMs: Long = 0L,
     val showBeforeColor: Boolean = false,
     val previewingSoundId: String? = null,
     val canUndo: Boolean = false,
@@ -88,6 +89,15 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         ClipGenUiState(recentProjects = projectStore.loadRecentProjects())
     )
     val uiState: StateFlow<ClipGenUiState> = _uiState.asStateFlow()
+
+    // Dedicated high-frequency playhead flow so 20Hz playback ticks never recompose tool panels/sliders
+    private val _playheadMs = MutableStateFlow(0L)
+    val playheadMs: StateFlow<Long> = _playheadMs.asStateFlow()
+
+    // Explicit user-driven seek commands so ExoPlayer never enters a seek feedback loop
+    private val _seekCommand = MutableStateFlow<SeekCommand?>(null)
+    val seekCommand: StateFlow<SeekCommand?> = _seekCommand.asStateFlow()
+    private var seekNonce = 0L
 
     val exportState: StateFlow<ExportState> = exportEngine.exportState
 
@@ -171,7 +181,10 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     /**
      * Step 1 -> Steps 2..6: Inspect uploaded MP4/MOV/WebM video and execute the AI editing pipeline.
      */
-    fun importAndAnalyzeVideo(uri: Uri) {
+    fun importAndAnalyzeVideo(
+        uri: Uri,
+        initialTab: EditorToolTab = EditorToolTab.AI_INSIGHTS
+    ) {
         soundEngine.stopPreview()
         syncedAudioController.stopBgm()
         undoStack.clear()
@@ -186,12 +199,13 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         } catch (_: Exception) {
         }
 
+        _playheadMs.value = 0L
+        _seekCommand.value = null
         _uiState.update {
             it.copy(
                 currentScreen = AppScreen.ANALYZING,
                 errorMessage = null,
                 isPlaying = false,
-                playheadMs = 0L,
                 canUndo = false,
                 canRedo = false,
                 analysisProgress = AnalysisProgress(
@@ -260,6 +274,8 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                     )
                 )
 
+                _playheadMs.value = 0L
+                _seekCommand.value = SeekCommand(0L, ++seekNonce)
                 _uiState.update {
                     it.copy(
                         currentScreen = AppScreen.STUDIO,
@@ -268,8 +284,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
                         analysisProgress = null,
                         editor = initialSnapshot,
                         recentProjects = updatedRecent,
-                        activeToolTab = EditorToolTab.AI_INSIGHTS,
-                        playheadMs = 0L,
+                        activeToolTab = initialTab,
                         isPlaying = false
                     )
                 }
@@ -306,15 +321,29 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updatePlayhead(positionMs: Long, fromScrub: Boolean = false) {
-        val maxMs = _uiState.value.videoMetadata?.durationMs ?: 0L
-        val clamped = positionMs.coerceIn(0L, maxMs)
-        if (fromScrub) {
-            syncedAudioController.onSeekOrReset()
-        }
-        _uiState.update { it.copy(playheadMs = clamped) }
-
         val state = _uiState.value
         val meta = state.videoMetadata ?: return
+        val maxMs = meta.durationMs
+        val clamped = positionMs.coerceIn(0L, maxMs)
+
+        if (fromScrub) {
+            syncedAudioController.onSeekOrReset()
+            _playheadMs.value = clamped
+            _seekCommand.value = SeekCommand(clamped, ++seekNonce)
+        } else {
+            // Respect active trim range during continuous playback
+            val activeClips = state.editor.clips
+            val trimStart = activeClips.minOfOrNull { it.startMs } ?: 0L
+            val trimEnd = activeClips.maxOfOrNull { it.endMs } ?: maxMs
+            if (state.isPlaying && (clamped < trimStart - 80L || clamped >= trimEnd)) {
+                syncedAudioController.onSeekOrReset()
+                _playheadMs.value = trimStart
+                _seekCommand.value = SeekCommand(trimStart, ++seekNonce)
+                return
+            }
+            _playheadMs.value = clamped
+        }
+
         syncedAudioController.onPlaybackTick(
             positionMs = clamped,
             isPlaying = state.isPlaying,
@@ -381,7 +410,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun splitClipAtPlayhead() {
-        val pos = _uiState.value.playheadMs
+        val pos = _playheadMs.value
         applyEditorChange { snap ->
             val targetIdx = snap.clips.indexOfFirst { pos > it.startMs + 350L && pos < it.endMs - 350L }
             if (targetIdx < 0) return@applyEditorChange snap
@@ -469,30 +498,77 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun addCaptionAtPlayhead(text: String) {
+    fun addCaptionAtPlayhead(text: String, sourceLabel: String? = null) {
         val meta = _uiState.value.videoMetadata ?: return
-        val start = _uiState.value.playheadMs.coerceIn(0L, (meta.durationMs - 800L).coerceAtLeast(0L))
-        val end = (start + 2200L).coerceAtMost(meta.durationMs)
-        val rawWords = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val cleaned = autoFormatCaptionText(text)
+        val rawWords = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (rawWords.isEmpty()) return
-        val slot = ((end - start) / rawWords.size).coerceAtLeast(80L)
-        val words = rawWords.mapIndexed { idx, w ->
-            CaptionWord(
-                text = w,
-                startMs = start + idx * slot,
-                endMs = (start + (idx + 1) * slot).coerceAtMost(end),
-                isImportant = idx == rawWords.lastIndex
+
+        // Split long dictated speech cleanly into punchy short-form 6-word caption chunks
+        val chunks = rawWords.chunked(6)
+        val totalSpan = (rawWords.size * 380L).coerceIn(1800L, (meta.durationMs - _playheadMs.value).coerceAtLeast(1400L))
+        val chunkSpan = (totalSpan / chunks.size).coerceAtLeast(900L)
+        var cursor = _playheadMs.value.coerceIn(0L, (meta.durationMs - 800L).coerceAtLeast(0L))
+
+        val newSegments = chunks.map { chunkWords ->
+            val start = cursor.coerceAtMost((meta.durationMs - 500L).coerceAtLeast(0L))
+            val end = (start + chunkSpan - 80L).coerceAtMost(meta.durationMs)
+            cursor = (end + 80L).coerceAtMost(meta.durationMs)
+            val slot = ((end - start) / chunkWords.size).coerceAtLeast(80L)
+            val longestIdx = chunkWords.indices.maxByOrNull { chunkWords[it].length } ?: chunkWords.lastIndex
+            val words = chunkWords.mapIndexed { idx, w ->
+                CaptionWord(
+                    text = w,
+                    startMs = start + idx * slot,
+                    endMs = (start + (idx + 1) * slot).coerceAtMost(end),
+                    isImportant = idx == longestIdx || w.endsWith("!") || w.endsWith("?")
+                )
+            }
+            CaptionSegment(
+                startMs = start,
+                endMs = end,
+                text = chunkWords.joinToString(" "),
+                detectedLanguage = sourceLabel ?: _uiState.value.selectedLanguage.displayName,
+                words = words
             )
         }
-        val segment = CaptionSegment(
-            startMs = start,
-            endMs = end,
-            text = text.trim(),
-            detectedLanguage = _uiState.value.selectedLanguage.displayName,
-            words = words
-        )
+
         applyEditorChange { snap ->
-            snap.copy(captions = (snap.captions + segment).sortedBy { it.startMs })
+            snap.copy(captions = (snap.captions + newSegments).sortedBy { it.startMs })
+        }
+    }
+
+    fun autoPunctuateAllCaptions() {
+        applyEditorChange { snap ->
+            snap.copy(
+                captions = snap.captions.map { seg ->
+                    val formatted = autoFormatCaptionText(seg.text)
+                    val rawWords = formatted.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val slot = ((seg.endMs - seg.startMs) / rawWords.size.coerceAtLeast(1)).coerceAtLeast(60L)
+                    val longestIdx = rawWords.indices.maxByOrNull { rawWords[it].length } ?: 0
+                    val updatedWords = rawWords.mapIndexed { idx, w ->
+                        CaptionWord(
+                            text = w,
+                            startMs = seg.startMs + idx * slot,
+                            endMs = (seg.startMs + (idx + 1) * slot).coerceAtMost(seg.endMs),
+                            isImportant = idx == longestIdx || w.endsWith("!") || w.endsWith("?")
+                        )
+                    }
+                    seg.copy(text = formatted, words = updatedWords)
+                }
+            )
+        }
+    }
+
+    private fun autoFormatCaptionText(raw: String): String {
+        val trimmed = raw.trim().replace(Regex("\\s+"), " ")
+        if (trimmed.isEmpty()) return ""
+        val capitalized = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        val lastChar = capitalized.last()
+        return if (lastChar == '.' || lastChar == '!' || lastChar == '?' || lastChar == '।') {
+            capitalized
+        } else {
+            "$capitalized."
         }
     }
 
@@ -529,7 +605,7 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
 
     fun addSfxAtPlayhead(asset: SoundEffectAsset) {
         val meta = _uiState.value.videoMetadata ?: return
-        val ts = _uiState.value.playheadMs.coerceIn(0L, (meta.durationMs - 200L).coerceAtLeast(0L))
+        val ts = _playheadMs.value.coerceIn(0L, (meta.durationMs - 200L).coerceAtLeast(0L))
         val placed = PlacedSoundEffect(
             assetId = asset.id,
             assetName = asset.name,
