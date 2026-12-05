@@ -106,10 +106,17 @@ jobs:
           import json
           import os
           import pathlib
+          import re
           import sys
 
           target = pathlib.Path("app/google-services.json")
+          gradle_file = pathlib.Path("app/build.gradle.kts")
           expected_pkg = "com.aistudio.clipgenpro.vxkmqr"
+          if gradle_file.is_file():
+              match = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_file.read_text(encoding="utf-8"))
+              if match:
+                  expected_pkg = match.group(1)
+
           secret_val = os.environ.get("FIREBASE_CONFIG", "")
           github_output = os.environ.get("GITHUB_OUTPUT")
           step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -128,27 +135,28 @@ jobs:
                       fh.write(f"- **Cause:** {title}\n")
                       fh.write(f"- **How to fix:** {detail}\n\n")
                       fh.write(
-                          "### Add `FIREBASE_CONFIG` in GitHub\n"
-                          "1. Encode your real `app/google-services.json` to Base64: "
-                          "`base64 -w 0 app/google-services.json` (Linux) or "
-                          "`base64 -i app/google-services.json | tr -d '\\n'` (macOS).\n"
-                          "2. Open **Settings -> Secrets and variables -> Actions -> New repository secret**.\n"
-                          "3. Set **Name** to `FIREBASE_CONFIG` and paste the Base64 string as the **Secret**.\n"
-                          "4. Re-run this workflow.\n"
+                          "### Supported Configuration Methods\n"
+                          "1. **GitHub Secret (Recommended):** Encode your real `app/google-services.json` to Base64 "
+                          "(`base64 -w 0 app/google-services.json` on Linux or `base64 -i app/google-services.json | tr -d '\\n'` on macOS), "
+                          "then add it under **Settings -> Secrets and variables -> Actions -> New repository secret** as **`FIREBASE_CONFIG`**.\n"
+                          "2. **Repository File (Private Repos Only):** Commit your real `app/google-services.json` directly into the `app/` directory.\n"
                       )
               sys.exit(1)
 
           created_from_secret = False
           target.parent.mkdir(parents=True, exist_ok=True)
 
-          if secret_val.strip():
+          # Method 1: Use existing app/google-services.json if present and non-empty
+          if target.is_file() and target.stat().st_size > 0:
+              print(f"Using existing {target} from repository checkout.")
+          # Method 2: Otherwise decode Base64 FIREBASE_CONFIG GitHub secret into app/google-services.json
+          elif secret_val.strip():
               stripped = secret_val.strip().lstrip("\ufeff")
               if stripped.startswith("{"):
                   raw_bytes = stripped.encode("utf-8")
                   source_desc = "FIREBASE_CONFIG secret (JSON)"
               else:
                   compact = "".join(stripped.split())
-                  # Normalize URL-safe Base64 and restore missing '=' padding if truncated
                   compact = compact.replace("-", "+").replace("_", "/")
                   rem = len(compact) % 4
                   if rem == 1:
@@ -163,7 +171,7 @@ jobs:
                   except Exception:
                       fail(
                           "Failed to Base64-decode the FIREBASE_CONFIG GitHub secret.",
-                          "Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and paste the full single-line Base64 output into FIREBASE_CONFIG."
+                          "Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and paste the full single-line Base64 string into FIREBASE_CONFIG."
                       )
                   source_desc = "Base64 FIREBASE_CONFIG secret"
 
@@ -171,20 +179,18 @@ jobs:
               os.chmod(target, 0o600)
               created_from_secret = True
               print(f"Created {target} from {source_desc}.")
-          elif target.is_file() and target.stat().st_size > 0:
-              print(f"Using existing {target} from repository checkout.")
           else:
               fail(
-                  f"Missing {target} and GitHub secret FIREBASE_CONFIG is not set.",
-                  "Create a GitHub repository secret named FIREBASE_CONFIG with the Base64-encoded contents of app/google-services.json, then re-run this workflow."
+                  f"Neither {target} nor GitHub secret FIREBASE_CONFIG is configured.",
+                  "Either add app/google-services.json to your repository (private repos) or set the Base64-encoded FIREBASE_CONFIG repository secret in GitHub Settings -> Secrets and variables -> Actions."
               )
 
           write_output("created_from_secret", "true" if created_from_secret else "false")
 
           if not target.is_file() or target.stat().st_size == 0:
               fail(
-                  f"{target} is missing or empty after decoding.",
-                  "Verify that your FIREBASE_CONFIG secret contains the non-empty Base64-encoded google-services.json file."
+                  f"{target} is missing or empty after configuration.",
+                  "Verify that your app/google-services.json file or Base64 FIREBASE_CONFIG secret is non-empty."
               )
 
           try:
@@ -194,17 +200,17 @@ jobs:
                   target.unlink(missing_ok=True)
               fail(
                   f"{target} is not valid JSON.",
-                  "Ensure FIREBASE_CONFIG is the Base64 encoding of a valid Firebase google-services.json file."
+                  "Ensure app/google-services.json (or the decoded FIREBASE_CONFIG secret) contains valid Firebase JSON."
               )
 
           project_id = data.get("project_info", {}).get("project_id") if isinstance(data, dict) else None
           clients = data.get("client") if isinstance(data, dict) else None
-          if not project_id or not isinstance(clients, list) or not clients:
+          if not project_id or project_id == "remixed-project-id" or not isinstance(clients, list) or not clients:
               if created_from_secret:
                   target.unlink(missing_ok=True)
               fail(
-                  f"{target} is missing required Firebase 'project_info.project_id' or 'client' entries.",
-                  "Download a valid Android google-services.json from Firebase Console and update FIREBASE_CONFIG."
+                  f"{target} is missing a valid Firebase 'project_info.project_id' or 'client' list.",
+                  "Download a real Android google-services.json from Firebase Console and update app/google-services.json or FIREBASE_CONFIG."
               )
 
           matched_client = None
@@ -221,7 +227,7 @@ jobs:
                   target.unlink(missing_ok=True)
               fail(
                   f"{target} does not contain a Firebase Android app entry for '{expected_pkg}'.",
-                  f"Ensure your Firebase Android app package name is '{expected_pkg}', re-download google-services.json, and update FIREBASE_CONFIG."
+                  f"Ensure your Firebase Android app package name matches '{expected_pkg}', re-download google-services.json, and update FIREBASE_CONFIG."
               )
 
           app_id = matched_client.get("client_info", {}).get("mobilesdk_app_id", "")
