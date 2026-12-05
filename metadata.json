@@ -1,0 +1,6 @@
+{
+  "name": "ClipGen AI Pro",
+  "description": "AI-powered automatic video editor for Shorts, Reels, and TikTok with multimodal scene analysis, multilingual auto-captions, context-aware sound effects, adaptive background music, color grading, and full timeline export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
