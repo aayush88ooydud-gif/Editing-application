@@ -373,8 +373,9 @@ fun CaptionSegmentEditorDialog(
                                     },
                                     onPlus = {
                                         val updated = words.toMutableList()
+                                        val maxWordStart = (activeWord.endMs - 40L).coerceAtLeast(startMs)
                                         updated[safeWordIdx] = activeWord.copy(
-                                            startMs = (activeWord.startMs + 60L).coerceAtMost(activeWord.endMs - 40L)
+                                            startMs = (activeWord.startMs + 60L).coerceIn(startMs, maxWordStart)
                                         )
                                         words = updated
                                     }
@@ -383,8 +384,9 @@ fun CaptionSegmentEditorDialog(
                                     label = "W.End ${formatTimecode(activeWord.endMs)}",
                                     onMinus = {
                                         val updated = words.toMutableList()
+                                        val minWordEnd = (activeWord.startMs + 40L).coerceAtMost(endMs)
                                         updated[safeWordIdx] = activeWord.copy(
-                                            endMs = (activeWord.endMs - 60L).coerceAtLeast(activeWord.startMs + 40L)
+                                            endMs = (activeWord.endMs - 60L).coerceIn(minWordEnd, endMs)
                                         )
                                         words = updated
                                     },
@@ -482,7 +484,7 @@ fun CustomColorPickerDialog(
         0xFFFFFFFF, 0xFF18181B, 0xFFDC2626, 0xFFEF4444,
         0xFFFACC15, 0xFFFB923C, 0xFF34D399, 0xFF22D3EE,
         0xFF38BDF8, 0xFF818CF8, 0xFFA855F7, 0xFFF472B6,
-        0xFFD809090B, 0xE60F172A, 0xF5FFFFFF, 0x88000000
+        0xD809090B, 0xE60F172A, 0xF5FFFFFF, 0x88000000
     )
 
     AlertDialog(

@@ -10,6 +10,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.model.VideoMetadata
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -65,7 +67,7 @@ object VideoInspector {
             if (durationMs > 0L) {
                 val frameCount = 10
                 for (i in 0 until frameCount) {
-                    if (!kotlinx.coroutines.currentCoroutineContext().let { kotlinx.coroutines.Job::class.java.isInstance(it[kotlinx.coroutines.Job]) && it[kotlinx.coroutines.Job]?.isActive == true }) {
+                    if (!currentCoroutineContext().isActive) {
                         break
                     }
                     val timeUs = ((durationMs * 1000L) * i) / frameCount.coerceAtLeast(1)
@@ -93,6 +95,10 @@ object VideoInspector {
         }
 
         val safeDuration = durationMs.coerceAtLeast(1000L)
+        // Fallback audio-track check via MediaExtractor for MOV/WebM files where METADATA_KEY_HAS_AUDIO is null
+        if (!hasAudio) {
+            hasAudio = probeHasAudioTrack(context, uri)
+        }
 
         onStatus("Analyzing audio waveform & dialogue envelope...", 0.78f)
         val peaks = if (hasAudio) {
@@ -152,6 +158,25 @@ object VideoInspector {
         val w = (src.width * ratio).toInt().coerceAtLeast(16)
         val h = (src.height * ratio).toInt().coerceAtLeast(16)
         return Bitmap.createScaledBitmap(src, w, h, true)
+    }
+
+    private fun probeHasAudioTrack(context: Context, uri: Uri): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        } finally {
+            try {
+                extractor.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /**

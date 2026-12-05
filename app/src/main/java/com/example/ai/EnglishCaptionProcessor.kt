@@ -204,7 +204,8 @@ object EnglishCaptionProcessor {
         val tokens = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
 
-        val totalDur = (endMs - startMs).coerceAtLeast(250L)
+        val safeEndMs = endMs.coerceAtLeast(startMs + 40L)
+        val totalDur = (safeEndMs - startMs).coerceAtLeast(40L)
         val weights = tokens.map { word ->
             val letters = word.count { it.isLetterOrDigit() }.coerceAtLeast(1)
             val punctuationPause = when {
@@ -239,12 +240,13 @@ object EnglishCaptionProcessor {
         var cursor = startMs.toFloat()
         return tokens.mapIndexed { idx, token ->
             val slice = (weights[idx] / weightSum) * totalDur
-            val wStart = cursor.roundToLong().coerceIn(startMs, endMs)
+            val wStart = cursor.roundToLong().coerceIn(startMs, safeEndMs)
             cursor += slice
             val wEnd = if (idx == tokens.lastIndex) {
-                endMs
+                safeEndMs
             } else {
-                cursor.roundToLong().coerceIn(wStart + 40L, endMs)
+                val minEnd = (wStart + 40L).coerceAtMost(safeEndMs)
+                cursor.roundToLong().coerceIn(minEnd, safeEndMs)
             }
             CaptionWord(
                 text = token,
@@ -371,8 +373,11 @@ object EnglishCaptionProcessor {
         endMs: Long,
         maxDurationMs: Long
     ) {
-        val clampedStart = startMs.coerceIn(0L, maxDurationMs - 400L)
-        val clampedEnd = endMs.coerceIn(clampedStart + 400L, maxDurationMs)
+        if (maxDurationMs < 650L) return
+        val maxStart = (maxDurationMs - 400L).coerceAtLeast(0L)
+        val clampedStart = startMs.coerceIn(0L, maxStart)
+        val minEnd = (clampedStart + 400L).coerceAtMost(maxDurationMs)
+        val clampedEnd = endMs.coerceIn(minEnd, maxDurationMs)
         val span = clampedEnd - clampedStart
         if (span < 650L) return
 

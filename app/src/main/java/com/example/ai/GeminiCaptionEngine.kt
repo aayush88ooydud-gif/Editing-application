@@ -12,6 +12,7 @@ import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -69,7 +70,8 @@ class GeminiCaptionEngine(context: Context) {
             "endMs" to Schema.integer(description = "Word end offset in milliseconds relative to this audio chunk"),
             "isImportant" to Schema.boolean(description = "True only for key emphasis words (not every word)"),
             "isUnclear" to Schema.boolean(description = "True if audio for this word was muffled, noisy, or uncertain")
-        )
+        ),
+        optionalProperties = listOf("isImportant", "isUnclear")
     )
 
     private val segmentSchema = Schema.obj(
@@ -94,7 +96,8 @@ class GeminiCaptionEngine(context: Context) {
                 items = wordSchema,
                 description = "Word-level timestamps synchronized to audio for englishText"
             )
-        )
+        ),
+        optionalProperties = listOf("englishWords", "hindiText", "marathiText", "hinglishText")
     )
 
     private val transcriptionSchema = Schema.obj(
@@ -296,41 +299,51 @@ class GeminiCaptionEngine(context: Context) {
     ): List<CaptionSegment> = withContext(Dispatchers.IO) {
         if (segments.isEmpty()) return@withContext emptyList()
         verifyFirebaseReady()
-        val payload = JSONArray()
-        segments.forEach { seg ->
-            payload.put(
-                JSONObject().apply {
-                    put("id", seg.id)
-                    put("originalText", seg.originalText.ifBlank { seg.text })
-                    put("detectedLanguage", seg.detectedLanguage)
-                }
-            )
-        }
 
-        val prompt = """
-            Translate each video subtitle line faithfully and naturally while preserving meaning, context, and slang.
-            Do NOT add extra sentences or alter intended meaning.
-            For each item, return `id`, `englishText` (natural English), `hindiText` (Devanagari Hindi),
-            `marathiText` (Devanagari Marathi), and `hinglishText` (Romanized Hinglish).
-            Input JSON:
-            $payload
-        """.trimIndent()
-
-        val rawJson = runWithFallback(primaryTranslator, fallbackTranslator) { model ->
-            val sb = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                sb.append(chunk.text.orEmpty())
-            }
-            sb.toString()
-        }
-
-        if (rawJson.isBlank()) return@withContext segments
-        val root = JSONObject(rawJson)
-        val items = root.optJSONArray("items") ?: return@withContext segments
         val byId = mutableMapOf<String, JSONObject>()
-        for (i in 0 until items.length()) {
-            val obj = items.optJSONObject(i) ?: continue
-            byId[obj.optString("id")] = obj
+        // Batch in groups of 15 so large transcripts stay well below maxOutputTokens
+        for (batch in segments.chunked(15)) {
+            currentCoroutineContext().ensureActive()
+            val payload = JSONArray()
+            batch.forEach { seg ->
+                payload.put(
+                    JSONObject().apply {
+                        put("id", seg.id)
+                        put("originalText", seg.originalText.ifBlank { seg.text })
+                        put("detectedLanguage", seg.detectedLanguage)
+                    }
+                )
+            }
+
+            val prompt = """
+                Translate each video subtitle line faithfully and naturally while preserving meaning, context, and slang.
+                Do NOT add extra sentences or alter intended meaning.
+                For each item, return `id`, `englishText` (natural English), `hindiText` (Devanagari Hindi),
+                `marathiText` (Devanagari Marathi), and `hinglishText` (Romanized Hinglish).
+                Input JSON:
+                $payload
+            """.trimIndent()
+
+            val rawJson = runWithFallback(primaryTranslator, fallbackTranslator) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    sb.append(chunk.text.orEmpty())
+                }
+                sb.toString()
+            }
+
+            if (rawJson.isBlank()) continue
+            val root = try {
+                JSONObject(rawJson)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed parsing translation JSON response", e)
+                throw IllegalStateException("AI translation returned malformed output. Please retry.", e)
+            }
+            val items = root.optJSONArray("items") ?: continue
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                byId[obj.optString("id")] = obj
+            }
         }
 
         segments.map { seg ->
@@ -351,19 +364,25 @@ class GeminiCaptionEngine(context: Context) {
         }
     }
 
-    private fun parseChunkResponse(
+    internal fun parseChunkResponse(
         rawJson: String,
         chunkStartMs: Long,
         chunkEndMs: Long,
         activeMode: CaptionMode
     ): TranscriptionResult {
-        val root = JSONObject(rawJson)
+        val root = try {
+            JSONObject(rawJson)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed parsing Gemini transcription JSON", e)
+            throw IllegalStateException("AI transcription returned incomplete JSON. Please retry.", e)
+        }
         val detectedLang = root.optString("detectedPrimaryLanguage", "English").ifBlank { "English" }
         val dominantEmotion = mapEmotion(root.optString("dominantEmotion", "neutral"))
         val suggestedPreset = root.optString("suggestedPreset", "YouTube Shorts").ifBlank { "YouTube Shorts" }
         val segArray = root.optJSONArray("segments") ?: JSONArray()
 
         val chunkDurationMs = (chunkEndMs - chunkStartMs).coerceAtLeast(500L)
+        val maxRelStart = (chunkDurationMs - 150L).coerceAtLeast(0L)
         val segments = mutableListOf<CaptionSegment>()
 
         for (i in 0 until segArray.length()) {
@@ -371,8 +390,9 @@ class GeminiCaptionEngine(context: Context) {
             val origText = obj.optString("originalText", "").trim()
             if (origText.isBlank()) continue
 
-            val relStart = obj.optLong("startMs", 0L).coerceIn(0L, chunkDurationMs - 150L)
-            val relEnd = obj.optLong("endMs", relStart + 1500L).coerceIn(relStart + 150L, chunkDurationMs)
+            val relStart = obj.optLong("startMs", 0L).coerceIn(0L, maxRelStart)
+            val minRelEnd = (relStart + 150L).coerceAtMost(chunkDurationMs)
+            val relEnd = obj.optLong("endMs", relStart + 1500L).coerceIn(minRelEnd, chunkDurationMs)
             val absStart = chunkStartMs + relStart
             val absEnd = (chunkStartMs + relEnd).coerceAtMost(chunkEndMs).coerceAtLeast(absStart + 180L)
 
@@ -431,16 +451,19 @@ class GeminiCaptionEngine(context: Context) {
         segStartMs: Long,
         segEndMs: Long
     ): List<CaptionWord> {
+        val safeSegEnd = segEndMs.coerceAtLeast(segStartMs + 40L)
         if (array != null && array.length() > 0) {
             val parsed = mutableListOf<CaptionWord>()
             for (i in 0 until array.length()) {
                 val wObj = array.optJSONObject(i) ?: continue
                 val wordTxt = wObj.optString("word", "").trim()
                 if (wordTxt.isEmpty()) continue
+                val maxWStart = (safeSegEnd - 40L).coerceAtLeast(segStartMs)
                 val wStart = (chunkStartMs + wObj.optLong("startMs", segStartMs - chunkStartMs))
-                    .coerceIn(segStartMs, segEndMs)
+                    .coerceIn(segStartMs, maxWStart)
+                val minWEnd = (wStart + 40L).coerceAtMost(safeSegEnd)
                 val wEnd = (chunkStartMs + wObj.optLong("endMs", wStart - chunkStartMs + 150L))
-                    .coerceIn(wStart + 40L, segEndMs)
+                    .coerceIn(minWEnd, safeSegEnd)
                 parsed.add(
                     CaptionWord(
                         text = wordTxt,
@@ -453,7 +476,7 @@ class GeminiCaptionEngine(context: Context) {
             }
             if (parsed.isNotEmpty()) return parsed
         }
-        return EnglishCaptionProcessor.buildTimedCaptionWords(fallbackText, segStartMs, segEndMs)
+        return EnglishCaptionProcessor.buildTimedCaptionWords(fallbackText, segStartMs, safeSegEnd)
     }
 
     private fun mapEmotion(raw: String): SceneEmotion = when (raw.lowercase()) {
@@ -467,7 +490,7 @@ class GeminiCaptionEngine(context: Context) {
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) return true
+        if (e is RequestTimeoutException || e is QuotaExceededException || e is ResponseStoppedException) return true
         if (e is ServerException) {
             val message = e.message.orEmpty().lowercase()
             if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {

@@ -544,7 +544,9 @@ private class DynamicCaptionBitmapOverlay(
         val minRatio = if (style.respectSafeZone) 0.13f else 0.08f
         val maxRatio = if (style.respectSafeZone) 0.82f else 0.90f
         val centerY = bitmap.height * (baseRatio + style.verticalOffsetRatio * 0.25f).coerceIn(minRatio, maxRatio)
-        val startTop = (centerY - totalHeight / 2f).coerceIn(bitmap.height * 0.05f, bitmap.height - totalHeight - bitmap.height * 0.05f)
+        val minTop = bitmap.height * 0.05f
+        val maxTop = (bitmap.height - totalHeight - minTop).coerceAtLeast(minTop)
+        val startTop = (centerY - totalHeight / 2f).coerceIn(minTop, maxTop)
 
         val lineWidths = lines.map { line ->
             line.sumOf { textPaint.measureText(it.text).toDouble() }.toFloat() +

@@ -533,9 +533,10 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun trimClip(clipId: String, newStartMs: Long, newEndMs: Long) {
-        val maxDur = _uiState.value.videoMetadata?.durationMs ?: return
+        val maxDur = (_uiState.value.videoMetadata?.durationMs ?: return).coerceAtLeast(400L)
         val safeStart = newStartMs.coerceIn(0L, (maxDur - 400L).coerceAtLeast(0L))
-        val safeEnd = newEndMs.coerceIn(safeStart + 400L, maxDur)
+        val minEnd = (safeStart + 400L).coerceAtMost(maxDur)
+        val safeEnd = newEndMs.coerceIn(minEnd, maxDur)
         applyEditorChange { snap ->
             snap.copy(
                 clips = snap.clips.map {
@@ -692,9 +693,10 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         newEndMs: Long,
         editedWords: List<CaptionWord>
     ) {
-        val maxDur = _uiState.value.videoMetadata?.durationMs ?: 10_000L
+        val maxDur = (_uiState.value.videoMetadata?.durationMs ?: 10_000L).coerceAtLeast(250L)
         val safeStart = newStartMs.coerceIn(0L, (maxDur - 250L).coerceAtLeast(0L))
-        val safeEnd = newEndMs.coerceIn(safeStart + 250L, maxDur)
+        val minEnd = (safeStart + 250L).coerceAtMost(maxDur)
+        val safeEnd = newEndMs.coerceIn(minEnd, maxDur)
         val trimmedText = newText.trim()
         val finalWords = if (editedWords.isNotEmpty()) {
             editedWords.map { w ->
@@ -774,7 +776,12 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
             val mid = words.size / 2
             val firstWords = words.subList(0, mid)
             val secondWords = words.subList(mid, words.size)
-            val splitTimeMs = firstWords.last().endMs.coerceIn(seg.startMs + 200L, seg.endMs - 200L)
+            val segMidMs = (seg.startMs + seg.endMs) / 2L
+            val splitTimeMs = if (seg.endMs - seg.startMs >= 400L) {
+                firstWords.last().endMs.coerceIn(seg.startMs + 200L, seg.endMs - 200L)
+            } else {
+                segMidMs.coerceIn(seg.startMs, seg.endMs)
+            }
             val firstText = firstWords.joinToString(" ") { it.text }
             val secondText = secondWords.joinToString(" ") { it.text }
 
@@ -851,15 +858,18 @@ class ClipGenViewModel(application: Application) : AndroidViewModel(application)
         if (cleaned.isEmpty()) return
 
         val rawWords = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (rawWords.isEmpty()) return
         val chunks = rawWords.chunked(6)
-        val totalSpan = (rawWords.size * 360L).coerceIn(1600L, (meta.durationMs - _playheadMs.value).coerceAtLeast(1400L))
-        val chunkSpan = (totalSpan / chunks.size).coerceAtLeast(850L)
-        var cursor = _playheadMs.value.coerceIn(0L, (meta.durationMs - 700L).coerceAtLeast(0L))
+        val safeDuration = meta.durationMs.coerceAtLeast(800L)
+        val remainingMs = (safeDuration - _playheadMs.value).coerceAtLeast(1600L)
+        val totalSpan = (rawWords.size * 360L).coerceIn(1600L, remainingMs)
+        val chunkSpan = (totalSpan / chunks.size.coerceAtLeast(1)).coerceAtLeast(850L)
+        var cursor = _playheadMs.value.coerceIn(0L, (safeDuration - 700L).coerceAtLeast(0L))
 
         val newSegments = chunks.map { chunkWords ->
-            val start = cursor.coerceAtMost((meta.durationMs - 450L).coerceAtLeast(0L))
-            val end = (start + chunkSpan - 70L).coerceAtMost(meta.durationMs)
-            cursor = (end + 70L).coerceAtMost(meta.durationMs)
+            val start = cursor.coerceIn(0L, (safeDuration - 450L).coerceAtLeast(0L))
+            val end = (start + chunkSpan - 70L).coerceIn((start + 250L).coerceAtMost(safeDuration), safeDuration)
+            cursor = (end + 70L).coerceAtMost(safeDuration)
             val lineText = chunkWords.joinToString(" ")
             val timedWords = EnglishCaptionProcessor.buildTimedCaptionWords(lineText, start, end)
             CaptionSegment(

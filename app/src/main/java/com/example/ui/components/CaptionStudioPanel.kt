@@ -26,10 +26,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CallMerge
+import androidx.compose.material.icons.automirrored.rounded.ShortText
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.CallMerge
 import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -37,7 +38,6 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ShortText
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -570,7 +570,7 @@ private fun TranscriptSubTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Icon(Icons.Rounded.ShortText, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(15.dp))
+                    Icon(Icons.AutoMirrored.Rounded.ShortText, contentDescription = null, tint = ElectricPurple, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(5.dp))
                     Text("Split 5-Word Lines", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                 }
@@ -658,7 +658,7 @@ private fun TranscriptSubTab(
                         }
                         if (idx < captions.lastIndex) {
                             TextButton(onClick = { onMergeNext(cap.id) }) {
-                                Icon(Icons.Rounded.CallMerge, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
+                                Icon(Icons.AutoMirrored.Rounded.CallMerge, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(3.dp))
                                 Text("Merge", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             }
