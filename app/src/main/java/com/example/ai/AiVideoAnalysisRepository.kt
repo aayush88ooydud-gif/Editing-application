@@ -61,13 +61,19 @@ interface AiVideoAnalysisRepository {
  */
 class GeminiAiVideoAnalysisRepository(
     private val context: Context,
-    private val captionEngine: GeminiCaptionEngine = GeminiCaptionEngine()
+    private val captionEngine: GeminiCaptionEngine = GeminiCaptionEngine(context)
 ) : AiVideoAnalysisRepository {
 
-    override val isCloudAiConnected: Boolean = true
+    override val isCloudAiConnected: Boolean
+        get() = FirebaseInitializer.ensureInitialized(context) != null
 
-    override val statusNotice: String =
-        "Gemini AI Audio Captions Active — Transcribes real speech (Hindi, Marathi, English, Hinglish) with word-level timing & auto English translation."
+    override val statusNotice: String
+        get() = if (isCloudAiConnected) {
+            "Gemini AI Audio Captions Active — Transcribes real speech (Hindi, Marathi, English, Hinglish) with word-level timing & auto English translation."
+        } else {
+            FirebaseInitializer.lastInitError
+                ?: "Firebase is not initialized yet. Verify app/google-services.json and restart ClipGen AI Pro."
+        }
 
     override suspend fun analyzeVideo(
         metadata: VideoMetadata,
@@ -110,6 +116,9 @@ class GeminiAiVideoAnalysisRepository(
             }
         } catch (ce: CancellationException) {
             throw ce
+        } catch (firebaseErr: FirebaseNotInitializedException) {
+            Log.e(TAG, "Firebase was not initialized before AI transcription", firebaseErr)
+            throw firebaseErr
         } catch (noAudio: NoAudioTrackException) {
             Log.w(TAG, "No audible speech track in video", noAudio)
             transcriptionWarning = noAudio.message
@@ -192,6 +201,7 @@ class GeminiAiVideoAnalysisRepository(
         captionMode: CaptionMode,
         onProgress: (String, Float) -> Unit
     ): TranscriptionResult {
+        captionEngine.verifyFirebaseReady()
         if (!metadata.hasAudio) {
             throw NoAudioTrackException("This video has no audio track. Add captions manually or use Voice Dictation.")
         }

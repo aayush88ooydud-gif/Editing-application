@@ -1,5 +1,6 @@
 package com.example.ai
 
+import android.content.Context
 import android.util.Log
 import com.example.media.ExtractedAudioChunk
 import com.example.model.CaptionMode
@@ -57,7 +58,9 @@ data class TranscriptionResult(
  * powered by Firebase AI Logic (gemini-4-hydrogen with ThinkingLevel.LOW + automatic
  * failover to gemini-3.5-flash-lite with ThinkingLevel.MINIMAL).
  */
-class GeminiCaptionEngine {
+class GeminiCaptionEngine(context: Context) {
+
+    private val appContext: Context = context.applicationContext ?: context
 
     private val wordSchema = Schema.obj(
         properties = mapOf(
@@ -172,7 +175,8 @@ class GeminiCaptionEngine {
     }
 
     private val primaryTranscriber by lazy {
-        Firebase.ai.generativeModel(
+        val firebaseApp = FirebaseInitializer.requireInitialized(appContext)
+        Firebase.ai(app = firebaseApp).generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = buildTranscriptionConfig(ThinkingLevel.LOW),
             systemInstruction = transcriptionSystemInstruction
@@ -180,7 +184,8 @@ class GeminiCaptionEngine {
     }
 
     private val fallbackTranscriber by lazy {
-        Firebase.ai.generativeModel(
+        val firebaseApp = FirebaseInitializer.requireInitialized(appContext)
+        Firebase.ai(app = firebaseApp).generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranscriptionConfig(ThinkingLevel.MINIMAL),
             systemInstruction = transcriptionSystemInstruction
@@ -188,17 +193,27 @@ class GeminiCaptionEngine {
     }
 
     private val primaryTranslator by lazy {
-        Firebase.ai.generativeModel(
+        val firebaseApp = FirebaseInitializer.requireInitialized(appContext)
+        Firebase.ai(app = firebaseApp).generativeModel(
             modelName = "gemini-4-hydrogen",
             generationConfig = buildTranslationConfig(ThinkingLevel.LOW)
         )
     }
 
     private val fallbackTranslator by lazy {
-        Firebase.ai.generativeModel(
+        val firebaseApp = FirebaseInitializer.requireInitialized(appContext)
+        Firebase.ai(app = firebaseApp).generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = buildTranslationConfig(ThinkingLevel.MINIMAL)
         )
+    }
+
+    /**
+     * Ensures FirebaseApp is properly initialized before running any Gemini AI request.
+     * Throws [FirebaseNotInitializedException] with a clear diagnostic message if unavailable.
+     */
+    fun verifyFirebaseReady() {
+        FirebaseInitializer.requireInitialized(appContext)
     }
 
     /**
@@ -211,6 +226,7 @@ class GeminiCaptionEngine {
         languageHint: String,
         onChunkProgress: (chunkIndex: Int, totalChunks: Int) -> Unit
     ): TranscriptionResult = withContext(Dispatchers.IO) {
+        verifyFirebaseReady()
         val allSegments = mutableListOf<CaptionSegment>()
         var detectedPrimaryLang = "English"
         val emotionCounts = mutableMapOf<SceneEmotion, Int>()
@@ -279,6 +295,7 @@ class GeminiCaptionEngine {
         activeMode: CaptionMode
     ): List<CaptionSegment> = withContext(Dispatchers.IO) {
         if (segments.isEmpty()) return@withContext emptyList()
+        verifyFirebaseReady()
         val payload = JSONArray()
         segments.forEach { seg ->
             payload.put(
