@@ -95,67 +95,150 @@ jobs:
           echo "Temporary debug keystore verified."
 
       - name: Configure Firebase google-services.json
+        id: configure_firebase
         env:
           FIREBASE_CONFIG: ${{ secrets.FIREBASE_CONFIG }}
         run: |
           set -euo pipefail
 
-          TARGET_FILE="app/google-services.json"
-          EXPECTED_PACKAGE="com.aistudio.clipgenpro.vxkmqr"
-          mkdir -p "$(dirname "$TARGET_FILE")"
-
-          if [ -n "${FIREBASE_CONFIG:-}" ]; then
-            TRIMMED_FIRST_CHAR="$(printf '%s' "$FIREBASE_CONFIG" | sed -e 's/^[[:space:]]*//' | cut -c1)"
-            if [ "$TRIMMED_FIRST_CHAR" = "{" ]; then
-              printf '%s' "$FIREBASE_CONFIG" > "$TARGET_FILE"
-              echo "Wrote ${TARGET_FILE} from FIREBASE_CONFIG secret (JSON)."
-            else
-              if ! printf '%s' "$FIREBASE_CONFIG" | tr -d '[:space:]' | base64 --decode > "$TARGET_FILE"; then
-                rm -f "$TARGET_FILE"
-                echo "::error::Failed to Base64-decode the FIREBASE_CONFIG GitHub secret. Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and update the secret."
-                exit 1
-              fi
-              echo "Decoded ${TARGET_FILE} from Base64 FIREBASE_CONFIG secret."
-            fi
-          elif [ -f "$TARGET_FILE" ] && [ -s "$TARGET_FILE" ]; then
-            echo "Using existing ${TARGET_FILE} from repository checkout."
-          else
-            echo "::error::Missing ${TARGET_FILE} and GitHub secret FIREBASE_CONFIG is not set."
-            echo "::error::Add a repository secret named FIREBASE_CONFIG containing the Base64-encoded contents of app/google-services.json (Settings -> Secrets and variables -> Actions)."
-            exit 1
-          fi
-
-          if [ ! -s "$TARGET_FILE" ]; then
-            echo "::error::${TARGET_FILE} is empty after configuration."
-            exit 1
-          fi
-
-          python3 - "$TARGET_FILE" "$EXPECTED_PACKAGE" <<'PY'
+          python3 - <<'PY'
+          import base64
           import json
+          import os
+          import pathlib
           import sys
 
-          path, expected_pkg = sys.argv[1], sys.argv[2]
+          target = pathlib.Path("app/google-services.json")
+          expected_pkg = "com.aistudio.clipgenpro.vxkmqr"
+          secret_val = os.environ.get("FIREBASE_CONFIG", "")
+          github_output = os.environ.get("GITHUB_OUTPUT")
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+
+          def write_output(key: str, value: str) -> None:
+              if github_output:
+                  with open(github_output, "a", encoding="utf-8") as fh:
+                      fh.write(f"{key}={value}\n")
+
+          def fail(title: str, detail: str) -> None:
+              print(f"::error::{title}")
+              print(f"::error::{detail}")
+              if step_summary:
+                  with open(step_summary, "a", encoding="utf-8") as fh:
+                      fh.write("## Firebase Configuration Error\n\n")
+                      fh.write(f"- **Cause:** {title}\n")
+                      fh.write(f"- **How to fix:** {detail}\n\n")
+                      fh.write(
+                          "### Add `FIREBASE_CONFIG` in GitHub\n"
+                          "1. Encode your real `app/google-services.json` to Base64: "
+                          "`base64 -w 0 app/google-services.json` (Linux) or "
+                          "`base64 -i app/google-services.json | tr -d '\\n'` (macOS).\n"
+                          "2. Open **Settings -> Secrets and variables -> Actions -> New repository secret**.\n"
+                          "3. Set **Name** to `FIREBASE_CONFIG` and paste the Base64 string as the **Secret**.\n"
+                          "4. Re-run this workflow.\n"
+                      )
+              sys.exit(1)
+
+          created_from_secret = False
+          target.parent.mkdir(parents=True, exist_ok=True)
+
+          if secret_val.strip():
+              stripped = secret_val.strip().lstrip("\ufeff")
+              if stripped.startswith("{"):
+                  raw_bytes = stripped.encode("utf-8")
+                  source_desc = "FIREBASE_CONFIG secret (JSON)"
+              else:
+                  compact = "".join(stripped.split())
+                  # Normalize URL-safe Base64 and restore missing '=' padding if truncated
+                  compact = compact.replace("-", "+").replace("_", "/")
+                  rem = len(compact) % 4
+                  if rem == 1:
+                      fail(
+                          "Invalid Base64 length in FIREBASE_CONFIG secret.",
+                          "Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and update the FIREBASE_CONFIG secret."
+                      )
+                  elif rem:
+                      compact += "=" * (4 - rem)
+                  try:
+                      raw_bytes = base64.b64decode(compact, validate=True)
+                  except Exception:
+                      fail(
+                          "Failed to Base64-decode the FIREBASE_CONFIG GitHub secret.",
+                          "Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and paste the full single-line Base64 output into FIREBASE_CONFIG."
+                      )
+                  source_desc = "Base64 FIREBASE_CONFIG secret"
+
+              target.write_bytes(raw_bytes)
+              os.chmod(target, 0o600)
+              created_from_secret = True
+              print(f"Created {target} from {source_desc}.")
+          elif target.is_file() and target.stat().st_size > 0:
+              print(f"Using existing {target} from repository checkout.")
+          else:
+              fail(
+                  f"Missing {target} and GitHub secret FIREBASE_CONFIG is not set.",
+                  "Create a GitHub repository secret named FIREBASE_CONFIG with the Base64-encoded contents of app/google-services.json, then re-run this workflow."
+              )
+
+          write_output("created_from_secret", "true" if created_from_secret else "false")
+
+          if not target.is_file() or target.stat().st_size == 0:
+              fail(
+                  f"{target} is missing or empty after decoding.",
+                  "Verify that your FIREBASE_CONFIG secret contains the non-empty Base64-encoded google-services.json file."
+              )
+
           try:
-              with open(path, "r", encoding="utf-8") as fh:
-                  data = json.load(fh)
-          except Exception as exc:
-              print(f"::error::{path} is not valid JSON ({exc}). Check your Base64-encoded FIREBASE_CONFIG secret.")
-              sys.exit(1)
+              data = json.loads(target.read_text(encoding="utf-8-sig"))
+          except Exception:
+              if created_from_secret:
+                  target.unlink(missing_ok=True)
+              fail(
+                  f"{target} is not valid JSON.",
+                  "Ensure FIREBASE_CONFIG is the Base64 encoding of a valid Firebase google-services.json file."
+              )
 
-          if not isinstance(data, dict) or "project_info" not in data or "client" not in data:
-              print(f"::error::{path} is missing required Firebase 'project_info' or 'client' fields.")
-              sys.exit(1)
+          project_id = data.get("project_info", {}).get("project_id") if isinstance(data, dict) else None
+          clients = data.get("client") if isinstance(data, dict) else None
+          if not project_id or not isinstance(clients, list) or not clients:
+              if created_from_secret:
+                  target.unlink(missing_ok=True)
+              fail(
+                  f"{target} is missing required Firebase 'project_info.project_id' or 'client' entries.",
+                  "Download a valid Android google-services.json from Firebase Console and update FIREBASE_CONFIG."
+              )
 
-          packages = [
-              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
-              for c in data.get("client", [])
-              if isinstance(c, dict)
-          ]
-          if expected_pkg not in packages:
-              print(f"::error::{path} does not contain a Firebase client entry for '{expected_pkg}'.")
-              sys.exit(1)
+          matched_client = None
+          for client in clients:
+              if not isinstance(client, dict):
+                  continue
+              pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              if pkg == expected_pkg:
+                  matched_client = client
+                  break
 
-          print(f"Verified {path} is valid Firebase JSON for {expected_pkg}.")
+          if matched_client is None:
+              if created_from_secret:
+                  target.unlink(missing_ok=True)
+              fail(
+                  f"{target} does not contain a Firebase Android app entry for '{expected_pkg}'.",
+                  f"Ensure your Firebase Android app package name is '{expected_pkg}', re-download google-services.json, and update FIREBASE_CONFIG."
+              )
+
+          app_id = matched_client.get("client_info", {}).get("mobilesdk_app_id", "")
+          api_keys = matched_client.get("api_key") or []
+          has_key = isinstance(api_keys, list) and any(
+              isinstance(k, dict) and bool(str(k.get("current_key", "")).strip())
+              for k in api_keys
+          )
+          if not app_id or not has_key:
+              if created_from_secret:
+                  target.unlink(missing_ok=True)
+              fail(
+                  f"{target} entry for '{expected_pkg}' is missing mobilesdk_app_id or api_key.",
+                  "Re-download google-services.json from Firebase Console and update FIREBASE_CONFIG."
+              )
+
+          print(f"Verified {target} is valid Firebase JSON for {expected_pkg}.")
           PY
 
       - name: Build debug APK
@@ -358,3 +441,7 @@ jobs:
               echo "Download the debug APK from the **Artifacts** section of this GitHub Actions run under \`app-debug-apk\`."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Clean up decoded Firebase config
+        if: ${{ always() && steps.configure_firebase.outputs.created_from_secret == 'true' }}
+        run: rm -f app/google-services.json
