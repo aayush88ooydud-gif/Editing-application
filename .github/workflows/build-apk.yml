@@ -94,6 +94,70 @@ jobs:
 
           echo "Temporary debug keystore verified."
 
+      - name: Configure Firebase google-services.json
+        env:
+          FIREBASE_CONFIG: ${{ secrets.FIREBASE_CONFIG }}
+        run: |
+          set -euo pipefail
+
+          TARGET_FILE="app/google-services.json"
+          EXPECTED_PACKAGE="com.aistudio.clipgenpro.vxkmqr"
+          mkdir -p "$(dirname "$TARGET_FILE")"
+
+          if [ -n "${FIREBASE_CONFIG:-}" ]; then
+            TRIMMED_FIRST_CHAR="$(printf '%s' "$FIREBASE_CONFIG" | sed -e 's/^[[:space:]]*//' | cut -c1)"
+            if [ "$TRIMMED_FIRST_CHAR" = "{" ]; then
+              printf '%s' "$FIREBASE_CONFIG" > "$TARGET_FILE"
+              echo "Wrote ${TARGET_FILE} from FIREBASE_CONFIG secret (JSON)."
+            else
+              if ! printf '%s' "$FIREBASE_CONFIG" | tr -d '[:space:]' | base64 --decode > "$TARGET_FILE"; then
+                rm -f "$TARGET_FILE"
+                echo "::error::Failed to Base64-decode the FIREBASE_CONFIG GitHub secret. Re-encode app/google-services.json with 'base64 -w 0 app/google-services.json' and update the secret."
+                exit 1
+              fi
+              echo "Decoded ${TARGET_FILE} from Base64 FIREBASE_CONFIG secret."
+            fi
+          elif [ -f "$TARGET_FILE" ] && [ -s "$TARGET_FILE" ]; then
+            echo "Using existing ${TARGET_FILE} from repository checkout."
+          else
+            echo "::error::Missing ${TARGET_FILE} and GitHub secret FIREBASE_CONFIG is not set."
+            echo "::error::Add a repository secret named FIREBASE_CONFIG containing the Base64-encoded contents of app/google-services.json (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+          if [ ! -s "$TARGET_FILE" ]; then
+            echo "::error::${TARGET_FILE} is empty after configuration."
+            exit 1
+          fi
+
+          python3 - "$TARGET_FILE" "$EXPECTED_PACKAGE" <<'PY'
+          import json
+          import sys
+
+          path, expected_pkg = sys.argv[1], sys.argv[2]
+          try:
+              with open(path, "r", encoding="utf-8") as fh:
+                  data = json.load(fh)
+          except Exception as exc:
+              print(f"::error::{path} is not valid JSON ({exc}). Check your Base64-encoded FIREBASE_CONFIG secret.")
+              sys.exit(1)
+
+          if not isinstance(data, dict) or "project_info" not in data or "client" not in data:
+              print(f"::error::{path} is missing required Firebase 'project_info' or 'client' fields.")
+              sys.exit(1)
+
+          packages = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for c in data.get("client", [])
+              if isinstance(c, dict)
+          ]
+          if expected_pkg not in packages:
+              print(f"::error::{path} does not contain a Firebase client entry for '{expected_pkg}'.")
+              sys.exit(1)
+
+          print(f"Verified {path} is valid Firebase JSON for {expected_pkg}.")
+          PY
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
