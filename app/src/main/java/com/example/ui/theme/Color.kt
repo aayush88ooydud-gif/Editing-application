@@ -2,31 +2,31 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Sky Blue Light Studio Surface Stack
-val ObsidianBlack = Color(0xFFEFF8FF)        // Airy sky mist canvas
-val ObsidianSurface = Color(0xFFFFFFFF)      // Pure daylight card surface
-val ObsidianElevated = Color(0xFFE0F2FE)     // Soft sky-100 elevated chip/panel
-val ObsidianHighlight = Color(0xFFBAE6FD)    // Sky-200 highlight surface
+// Red & White Studio Surface Stack
+val ObsidianBlack = Color(0xFFFAFAFB)        // Crisp studio porcelain white canvas
+val ObsidianSurface = Color(0xFFFFFFFF)      // Pure white card surface
+val ObsidianElevated = Color(0xFFFEF2F2)     // Soft rose-50 elevated chip/panel
+val ObsidianHighlight = Color(0xFFFEE2E2)    // Blush red-100 highlight surface
 
-// Signature Sky Blue & Ocean Azure Gradient Spectrum
-val ElectricPurple = Color(0xFF0284C7)       // Rich Sky-600 primary
-val NeonViolet = Color(0xFF0EA5E9)           // Bright Sky-500 accent
-val DeepIndigo = Color(0xFF2563EB)           // Vivid Cobalt-600
-val ElectricBlue = Color(0xFF0369A1)         // Deep Ocean Sky-700
-val CyanGlow = Color(0xFF0284C7)             // High-contrast Sky Blue accent
-val NeonMagenta = Color(0xFF6366F1)          // Soft Indigo-Sky secondary
+// Signature Studio Red & Crimson Spectrum
+val ElectricPurple = Color(0xFFDC2626)       // Signature Studio Red-600 primary
+val NeonViolet = Color(0xFFEF4444)           // Bright Scarlet Red-500 accent
+val DeepIndigo = Color(0xFFB91C1C)           // Deep Crimson Red-700
+val ElectricBlue = Color(0xFF991B1B)         // Rich Ruby Red-800
+val CyanGlow = Color(0xFFDC2626)             // High-contrast Studio Red accent
+val NeonMagenta = Color(0xFFE11D48)          // Vibrant Rose-600 secondary
 
-// Semantic Accents (tuned for light sky readability)
+// Semantic Accents (tuned for crisp white surfaces)
 val StudioEmerald = Color(0xFF059669)
 val StudioAmber = Color(0xFFD97706)
-val StudioCrimson = Color(0xFFDC2626)
+val StudioCrimson = Color(0xFFB91C1C)
 
-// Text & Daylight Glass Tokens
-val TextPrimary = Color(0xFF0B1F3A)          // Crisp Deep Navy Slate
-val TextSecondary = Color(0xFF425F7D)        // Balanced Ocean Slate
-val TextMuted = Color(0xFF6B85A3)            // Muted Sky Slate
-val GlassFill = Color(0xEBFFFFFF)            // Frosted White Daylight Glass
-val GlassFillSubtle = Color(0xDCF0F9FF)      // Soft Frosted Sky Glass
-val GlassBorder = Color(0x997DD3FC)          // Luminous Sky-300 border
-val GlassBorderBlue = Color(0xB338BDF8)      // Crisp Sky-400 active border
-val SubtleHairline = Color(0x557DD3FC)       // Clean light-mode divider/border
+// Text & Crisp White Glass Tokens
+val TextPrimary = Color(0xFF18181B)          // High-contrast Zinc-900 ink
+val TextSecondary = Color(0xFF52525B)        // Balanced Zinc-600 secondary ink
+val TextMuted = Color(0xFF71717A)            // Muted Zinc-500 metadata ink
+val GlassFill = Color(0xFAFFFFFF)            // Pure crisp white card fill
+val GlassFillSubtle = Color(0xF5FFF5F5)      // Ultra-soft blush white fill
+val GlassBorder = Color(0xFFFECACA)          // Clean Red-200 border
+val GlassBorderBlue = Color(0xFFFCA5A5)      // Crisp Red-300 active border
+val SubtleHairline = Color(0x99FECACA)       // Clean red-tinted hairline divider

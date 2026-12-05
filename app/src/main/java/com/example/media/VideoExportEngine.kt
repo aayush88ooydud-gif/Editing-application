@@ -47,7 +47,6 @@ import com.example.model.ColorGradeSettings
 import com.example.model.ExportConfig
 import com.example.model.ExportState
 import com.example.model.MusicPlacement
-import com.example.model.PlacedSoundEffect
 import com.example.model.VideoMetadata
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,10 +103,8 @@ class VideoExportEngine(
         clips: List<ClipSegment>,
         captions: List<CaptionSegment>,
         captionStyle: CaptionStyle,
-        placedSfx: List<PlacedSoundEffect>,
         musicPlacement: MusicPlacement,
         colorGrade: ColorGradeSettings,
-        sfxMasterVolume: Float,
         musicMasterVolume: Float,
         config: ExportConfig
     ) {
@@ -121,10 +118,6 @@ class VideoExportEngine(
                 }
                 val totalExportDurationMs = validClips.sumOf { it.durationMs }.coerceAtLeast(500L)
                 val firstClipOffsetMs = validClips.first().startMs
-                val remappedSfx = placedSfx.mapNotNull { sfx ->
-                    val shifted = sfx.timestampMs - firstClipOffsetMs
-                    if (shifted in 0L until totalExportDurationMs) sfx.copy(timestampMs = shifted) else null
-                }
                 val remappedCaptions = captions.mapNotNull { cap ->
                     val newStart = (cap.startMs - firstClipOffsetMs).coerceAtLeast(0L)
                     val newEnd = (cap.endMs - firstClipOffsetMs).coerceAtMost(totalExportDurationMs)
@@ -147,19 +140,15 @@ class VideoExportEngine(
                 val outputFile = File(exportDir, "ClipGen_${config.platformPreset.name}_$timestamp.mp4")
                 if (outputFile.exists()) outputFile.delete()
 
-                // 1. Render real SFX + ducked BGM mix into a WAV file if enabled
-                val shouldMixExtraAudio = config.includeAudioMix && (
-                    remappedSfx.isNotEmpty() || musicPlacement.trackId != null
-                    )
+                // 1. Render adaptive ducked BGM mix into a WAV file if enabled
+                val shouldMixExtraAudio = config.includeAudioMix && musicPlacement.trackId != null
                 val mixedAudioWav: File? = if (shouldMixExtraAudio) {
-                    _exportState.value = ExportState.Running("Synthesizing SFX & ducked music mix...", 0.12f)
+                    _exportState.value = ExportState.Running("Mixing adaptive ducked background music...", 0.12f)
                     val wavFile = File(exportDir, "mix_$timestamp.wav")
                     soundEngine.renderTimelineAudioMixWav(
                         outputFile = wavFile,
                         totalDurationMs = totalExportDurationMs,
-                        placedSfx = remappedSfx,
                         musicPlacement = musicPlacement,
-                        sfxMasterVolume = sfxMasterVolume,
                         musicMasterVolume = musicMasterVolume,
                         speechActivity = metadata.speechActivity,
                         sourceDurationMs = metadata.durationMs
@@ -421,14 +410,28 @@ private class DynamicCaptionBitmapOverlay(
         Typeface.DEFAULT_BOLD
     }
 
+    private val isDarkText: Boolean = run {
+        val c = style.textColorArgb.toInt()
+        val lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
+        lum < 0.45
+    }
+
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.typeface = Typeface.create(this@DynamicCaptionBitmapOverlay.typeface, Typeface.BOLD)
         textSize = (this@DynamicCaptionBitmapOverlay.style.fontSizeSp / 360f) * bitmap.width * 0.92f
-        setShadowLayer(8f, 0f, 3f, Color.argb(210, 0, 0, 0))
+        if (!isDarkText) {
+            setShadowLayer(8f, 0f, 3f, Color.argb(210, 0, 0, 0))
+        }
     }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = this@DynamicCaptionBitmapOverlay.style.backgroundColorArgb.toInt()
+    }
+
+    private val pillStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.style = Paint.Style.STROKE
+        strokeWidth = (bitmap.width * 0.0045f).coerceAtLeast(2f)
+        color = Color.argb(220, 220, 38, 38)
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
@@ -501,6 +504,9 @@ private class DynamicCaptionBitmapOverlay(
                 startTop + totalHeight + padY
             )
             canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
+            if (isDarkText) {
+                canvas.drawRoundRect(rect, 28f, 28f, pillStrokePaint)
+            }
         }
 
         lines.forEachIndexed { lineIdx, line ->

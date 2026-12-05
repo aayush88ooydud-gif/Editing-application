@@ -46,17 +46,16 @@ import androidx.compose.ui.unit.dp
 import com.example.model.CaptionSegment
 import com.example.model.ClipSegment
 import com.example.model.MusicPlacement
-import com.example.model.PlacedSoundEffect
 import com.example.model.VideoMetadata
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioEmerald
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.formatTimecode
 
 @Composable
@@ -64,7 +63,6 @@ fun MultiTrackTimelinePanel(
     metadata: VideoMetadata,
     clips: List<ClipSegment>,
     captions: List<CaptionSegment>,
-    placedSfx: List<PlacedSoundEffect>,
     musicPlacement: MusicPlacement,
     playheadMs: Long,
     onSeekMs: (Long) -> Unit,
@@ -82,7 +80,6 @@ fun MultiTrackTimelinePanel(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = 16.dp
     ) {
-        // Timeline header & clip action row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -99,8 +96,7 @@ fun MultiTrackTimelinePanel(
                 onClick = onSplitAtPlayhead,
                 shape = RoundedCornerShape(8.dp),
                 color = ElectricPurple,
-                modifier = Modifier
-                    .testTag("split_clip_button")
+                modifier = Modifier.testTag("split_clip_button")
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -124,15 +120,14 @@ fun MultiTrackTimelinePanel(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Interactive scrubbable multi-track area
         val latestOnSeek = androidx.compose.runtime.rememberUpdatedState(onSeekMs)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(112.dp)
+                .height(98.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFFE6F4FF))
-                .border(1.dp, Color(0x997DD3FC), RoundedCornerShape(12.dp))
+                .background(ObsidianElevated)
+                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
                 .pointerInput(totalMs) {
                     detectTapGestures { offset ->
                         val widthPx = size.width.toFloat().coerceAtLeast(1f)
@@ -154,16 +149,16 @@ fun MultiTrackTimelinePanel(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 // Track 1: Video Filmstrip Thumbnails
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(32.dp)
+                        .height(34.dp)
                         .padding(horizontal = 2.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(ObsidianElevated)
+                        .background(Color.White)
                 ) {
                     if (thumbBitmaps.isNotEmpty()) {
                         Row(modifier = Modifier.fillMaxSize()) {
@@ -179,7 +174,6 @@ fun MultiTrackTimelinePanel(
                             }
                         }
                     }
-                    // Draw clip boundaries & inactive dimmed trim zones
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val w = size.width
                         val h = size.height
@@ -187,7 +181,7 @@ fun MultiTrackTimelinePanel(
                             val sx = (clip.startMs.toFloat() / totalMs) * w
                             val ex = (clip.endMs.toFloat() / totalMs) * w
                             drawRoundRect(
-                                color = CyanGlow.copy(alpha = 0.85f),
+                                color = ElectricPurple.copy(alpha = 0.90f),
                                 topLeft = Offset(sx, 1f),
                                 size = Size((ex - sx).coerceAtLeast(4f), h - 2f),
                                 cornerRadius = CornerRadius(6f, 6f),
@@ -197,33 +191,7 @@ fun MultiTrackTimelinePanel(
                     }
                 }
 
-                // Track 2: Captions Bars
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .padding(horizontal = 2.dp)
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    drawRoundRect(
-                        color = Color(0x240284C7),
-                        size = size,
-                        cornerRadius = CornerRadius(4f, 4f)
-                    )
-                    captions.forEach { cap ->
-                        val sx = (cap.startMs.toFloat() / totalMs) * w
-                        val ex = (cap.endMs.toFloat() / totalMs) * w
-                        drawRoundRect(
-                            color = Color(0xFF0284C7).copy(alpha = 0.85f),
-                            topLeft = Offset(sx, 2f),
-                            size = Size((ex - sx).coerceAtLeast(6f), h - 4f),
-                            cornerRadius = CornerRadius(4f, 4f)
-                        )
-                    }
-                }
-
-                // Track 3: Context-Aware Sound Effects Markers
+                // Track 2: English Auto-Caption Bars
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -233,23 +201,23 @@ fun MultiTrackTimelinePanel(
                     val w = size.width
                     val h = size.height
                     drawRoundRect(
-                        color = Color(0x1E0284C7),
+                        color = ElectricPurple.copy(alpha = 0.12f),
                         size = size,
                         cornerRadius = CornerRadius(4f, 4f)
                     )
-                    placedSfx.forEach { sfx ->
-                        val sx = (sfx.timestampMs.toFloat() / totalMs) * w
-                        val durW = ((sfx.durationMs.toFloat() / totalMs) * w).coerceAtLeast(10.dp.toPx())
+                    captions.forEach { cap ->
+                        val sx = (cap.startMs.toFloat() / totalMs) * w
+                        val ex = (cap.endMs.toFloat() / totalMs) * w
                         drawRoundRect(
-                            color = Color(sfx.category.accentHex).copy(alpha = 0.90f),
+                            color = ElectricPurple.copy(alpha = 0.88f),
                             topLeft = Offset(sx, 2f),
-                            size = Size(durW.coerceAtMost(w - sx), h - 4f),
-                            cornerRadius = CornerRadius(5f, 5f)
+                            size = Size((ex - sx).coerceAtLeast(6f), h - 4f),
+                            cornerRadius = CornerRadius(4f, 4f)
                         )
                     }
                 }
 
-                // Track 4: Real Audio Waveform & Adaptive Music Ducking Bar
+                // Track 3: Real Audio Waveform & Adaptive Music Ducking Bar
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -265,7 +233,7 @@ fun MultiTrackTimelinePanel(
                             val barH = (amp * h * 0.9f).coerceAtLeast(2f)
                             val isSpeech = metadata.speechActivity.getOrNull(idx) == true
                             drawRect(
-                                color = if (isSpeech) Color(0xFF0284C7) else Color(0xFF38BDF8).copy(alpha = 0.72f),
+                                color = if (isSpeech) ElectricPurple else NeonViolet.copy(alpha = 0.42f),
                                 topLeft = Offset(idx * barW + 1f, (h - barH) / 2f),
                                 size = Size((barW - 2f).coerceAtLeast(1.5f), barH)
                             )
@@ -282,24 +250,23 @@ fun MultiTrackTimelinePanel(
                 }
             }
 
-            // Playhead vertical needle across all 4 tracks
+            // Playhead vertical needle across tracks
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val x = (playheadMs.toFloat() / totalMs).coerceIn(0f, 1f) * size.width
                 drawLine(
-                    color = Color(0xFF0B1F3A),
+                    color = TextPrimary,
                     start = Offset(x, 0f),
                     end = Offset(x, size.height),
                     strokeWidth = 2.dp.toPx()
                 )
                 drawCircle(
-                    color = Color(0xFF0284C7),
+                    color = ElectricPurple,
                     radius = 5.5.dp.toPx(),
                     center = Offset(x, 6.dp.toPx())
                 )
             }
         }
 
-        // Clip Trim & Split Segment Pills
         if (clips.isNotEmpty()) {
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -308,7 +275,7 @@ fun MultiTrackTimelinePanel(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(ObsidianElevated)
-                            .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(10.dp))
+                            .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -340,7 +307,7 @@ fun MultiTrackTimelinePanel(
                             color = NeonViolet,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(NeonViolet.copy(alpha = 0.16f))
+                                .background(NeonViolet.copy(alpha = 0.14f))
                                 .clickable {
                                     if (playheadMs > clip.startMs + 400L) {
                                         onTrimClip(clip.id, clip.startMs, playheadMs)

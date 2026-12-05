@@ -82,7 +82,7 @@ fun GradientActionButton(
     val bgBrush = if (enabled) {
         ClipGenBrushes.primaryGradient
     } else {
-        Brush.horizontalGradient(listOf(Color(0xFFCBD5E1), Color(0xFFBAE6FD)))
+        Brush.horizontalGradient(listOf(Color(0xFFE4E4E7), Color(0xFFFECACA)))
     }
     Box(
         modifier = modifier
@@ -211,7 +211,7 @@ fun TimecodeBadge(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xFFFFFFFF))
-            .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(10.dp))
+            .border(1.dp, com.example.ui.theme.GlassBorder, RoundedCornerShape(10.dp))
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

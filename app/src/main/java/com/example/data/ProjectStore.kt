@@ -26,7 +26,6 @@ class ProjectStore(context: Context) {
                     durationMs = obj.optLong("durationMs", 0L),
                     aspectRatioLabel = obj.optString("aspectRatioLabel", "9:16 Vertical"),
                     captionCount = obj.optInt("captionCount", 0),
-                    sfxCount = obj.optInt("sfxCount", 0),
                     updatedAtEpochMs = obj.optLong("updatedAtEpochMs", System.currentTimeMillis())
                 )
             }.sortedByDescending { it.updatedAtEpochMs }
@@ -60,7 +59,6 @@ class ProjectStore(context: Context) {
                         put("durationMs", rec.durationMs)
                         put("aspectRatioLabel", rec.aspectRatioLabel)
                         put("captionCount", rec.captionCount)
-                        put("sfxCount", rec.sfxCount)
                         put("updatedAtEpochMs", rec.updatedAtEpochMs)
                     }
                 )

@@ -7,7 +7,6 @@ import com.example.audio.ProceduralSoundEngine
 import com.example.audio.SoundCatalog
 import com.example.model.CaptionSegment
 import com.example.model.MusicPlacement
-import com.example.model.PlacedSoundEffect
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
- * Synchronizes real-time SFX triggers and seamless bar-aligned dialogue-ducked background music
+ * Synchronizes seamless bar-aligned dialogue-ducked background music
  * playback with ExoPlayer during Studio Preview without blocking the UI thread.
  */
 class SyncedAudioPreviewController(
@@ -25,8 +24,6 @@ class SyncedAudioPreviewController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val bgmLock = Any()
-    private val firedSfxIds = mutableSetOf<String>()
-    private var lastPositionMs = -1L
 
     private var bgmJob: Job? = null
     @Volatile
@@ -37,20 +34,16 @@ class SyncedAudioPreviewController(
     private var currentGain: Float = 0.25f
 
     fun onSeekOrReset() {
-        firedSfxIds.clear()
-        lastPositionMs = -1L
-        soundEngine.stopAllOneShots()
+        // Music loops smoothly across seeks; nothing to flush.
     }
 
     fun onPlaybackTick(
         positionMs: Long,
         isPlaying: Boolean,
-        placedSfx: List<PlacedSoundEffect>,
         captions: List<CaptionSegment>,
         speechActivity: List<Boolean>,
         videoDurationMs: Long,
         musicPlacement: MusicPlacement,
-        sfxMasterVolume: Float,
         musicMasterVolume: Float
     ) {
         if (!isPlaying) {
@@ -58,27 +51,6 @@ class SyncedAudioPreviewController(
             return
         }
 
-        if (lastPositionMs >= 0L && positionMs + 300L < lastPositionMs) {
-            firedSfxIds.clear()
-        }
-        lastPositionMs = positionMs
-
-        // 1. Trigger SFX cleanly once per pass
-        if (sfxMasterVolume > 0.02f) {
-            for (sfx in placedSfx) {
-                if (sfx.id !in firedSfxIds && positionMs in sfx.timestampMs..(sfx.timestampMs + 220L)) {
-                    firedSfxIds.add(sfx.id)
-                    val duckFactor = if (sfx.duckedForDialogue) 0.6f else 1f
-                    soundEngine.triggerOneShotSfx(
-                        assetId = sfx.assetId,
-                        durationMs = sfx.durationMs,
-                        gain = (sfx.volume * sfxMasterVolume * duckFactor).coerceIn(0f, 1f)
-                    )
-                }
-            }
-        }
-
-        // 2. Smooth adaptive ducked BGM loop
         val trackId = musicPlacement.trackId
         if (trackId == null || musicMasterVolume <= 0.02f || musicPlacement.volume <= 0.02f) {
             if (bgmTrack != null || bgmJob != null) stopBgm()
@@ -91,7 +63,6 @@ class SyncedAudioPreviewController(
         } else 1f
         val swell = if (musicPlacement.swellTimestampsMs.any { abs(it - positionMs) < 900L }) 1.18f else 1f
         val targetGain = (musicPlacement.volume * musicMasterVolume * duck * swell).coerceIn(0.02f, 0.95f)
-        // Smooth volume ramp to prevent zipper/click noise
         currentGain += (targetGain - currentGain) * 0.25f
         val activeTrack = bgmTrack
         if (activeTrack != null) {
@@ -222,9 +193,7 @@ class SyncedAudioPreviewController(
             currentBgmTrackId = null
         }
         jobToCancel?.cancel()
-        soundEngine.stopAllOneShots()
         if (trackToStop != null) {
-            // Only pause/stop to unblock write(); the streaming coroutine's finally block releases the track once.
             scope.launch {
                 try {
                     if (trackToStop.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -240,7 +209,6 @@ class SyncedAudioPreviewController(
 
     fun release() {
         stopBgm()
-        firedSfxIds.clear()
     }
 
     private fun isSpeechActive(

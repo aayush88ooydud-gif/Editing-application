@@ -61,6 +61,7 @@ import com.example.ui.theme.ClipGenBrushes
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianElevated
@@ -124,7 +125,7 @@ fun ExportScreen(
                             color = TextPrimary
                         )
                         Text(
-                            text = "Step 8 • Hardware Media3 Transformer Render",
+                            text = "Step 7 • Hardware Media3 Transformer Render",
                             style = MaterialTheme.typography.bodySmall,
                             color = CyanGlow
                         )
@@ -302,7 +303,7 @@ fun ExportScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = !isExporting,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = ElectricPurple
                                 )
                             )
@@ -343,7 +344,7 @@ fun ExportScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = !isExporting,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = ElectricBlue
                                 )
                             )
@@ -374,7 +375,7 @@ fun ExportScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = !isExporting,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = CyanGlow
                                 )
                             )
@@ -401,7 +402,7 @@ fun ExportScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = !isExporting,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = NeonViolet
                                 )
                             )
@@ -415,7 +416,7 @@ fun ExportScreen(
                 GlassCard {
                     StudioSectionHeader(
                         title = "Render Composition Layers",
-                        subtitle = "${uiState.editor.clips.size} clip(s) • ${uiState.editor.captions.size} captions • ${uiState.editor.placedSfx.size} SFX • Color: ${uiState.editor.colorGrade.preset.label}"
+                        subtitle = "${uiState.editor.clips.size} clip(s) • ${uiState.editor.captions.size} captions • Color: ${uiState.editor.colorGrade.preset.label}"
                     )
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -444,8 +445,8 @@ fun ExportScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Mix SFX & Adaptive Music", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                            Text("Renders dialogue-ducked background music & sound effects track", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("Mix Adaptive Background Music", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text("Renders dialogue-ducked background music track into your MP4", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                         Switch(
                             checked = config.includeAudioMix,

@@ -51,6 +51,7 @@ import com.example.ui.theme.ClipGenBrushes
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianElevated
@@ -85,11 +86,10 @@ fun ProcessingPipelineScreen(
 
     val stages = listOf(
         1 to "Inspecting Video Container, Keyframes & Audio Waveform",
-        2 to "Detecting Scenes, Emotions & Peak Highlight Beats",
-        3 to "Generating Word-Synchronized Auto Captions",
-        4 to "Placing Context-Aware Sound Effects in Dialogue Gaps",
-        5 to "Syncing Adaptive Background Music & Ducking Curve",
-        6 to "Applying Cinematic Color Grade & Skin-Tone Balance"
+        2 to "Detecting Scenes, Pacing & Peak Highlight Beats",
+        3 to "Generating Word-Synchronized English Auto Captions",
+        4 to "Syncing Adaptive Background Music & Ducking Curve",
+        5 to "Applying Cinematic Color Grade & Skin-Tone Balance"
     )
 
     Box(
@@ -112,7 +112,7 @@ fun ProcessingPipelineScreen(
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = Color(0x667DD3FC),
+                        color = GlassBorder,
                         style = Stroke(width = 6.dp.toPx())
                     )
                     rotate(spinAngle) {

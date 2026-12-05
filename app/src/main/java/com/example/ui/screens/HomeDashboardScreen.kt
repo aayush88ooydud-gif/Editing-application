@@ -4,8 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Subtitles
@@ -45,7 +43,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,17 +52,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.example.R
+import com.example.audio.SoundCatalog
 import com.example.model.CaptionLanguage
 import com.example.model.ExportPlatformPreset
 import com.example.model.RecentProjectRecord
@@ -76,13 +73,12 @@ import com.example.ui.components.StudioChipBadge
 import com.example.ui.components.StudioSectionHeader
 import com.example.ui.theme.ClipGenBrushes
 import com.example.ui.theme.CyanGlow
-import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassFill
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonViolet
-import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.StudioCrimson
 import com.example.ui.theme.StudioEmerald
@@ -100,7 +96,6 @@ fun HomeDashboardScreen(
     onAutoCaptionVideoSelected: (Uri) -> Unit,
     onLanguageSelected: (CaptionLanguage) -> Unit,
     onPlatformPresetSelected: (ExportPlatformPreset) -> Unit,
-    onOpenSoundLibrary: () -> Unit,
     onDeleteRecent: (String) -> Unit,
     onDismissError: () -> Unit,
     onReportError: (String) -> Unit = {},
@@ -111,7 +106,6 @@ fun HomeDashboardScreen(
     var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
     var launchIntoCaptions by remember { mutableStateOf(false) }
 
-    // Zero-permission Android Photo Picker for videos
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -122,14 +116,12 @@ fun HomeDashboardScreen(
         }
     }
 
-    // Zero-permission SAF Document Picker specifically supporting MP4, MOV, and WebM
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) onVideoSelected(uri)
     }
 
-    // Zero-permission System Camera Video Capture via FileProvider
     val cameraCaptureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CaptureVideo()
     ) { success ->
@@ -152,7 +144,6 @@ fun HomeDashboardScreen(
             )
         } catch (_: Exception) {
             launchIntoCaptions = false
-            // Fallback to SAF document picker if Photo Picker is unavailable on this device
             try {
                 filePickerLauncher.launch(arrayOf("video/mp4", "video/quicktime", "video/webm", "video/*"))
             } catch (_: Exception) {
@@ -234,38 +225,18 @@ fun HomeDashboardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Autonomous Shorts, Reels & TikTok Studio",
+                                text = "Red Studio • Shorts, Reels & TikTok",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = CyanGlow
+                                color = ElectricPurple
                             )
                         }
                     }
 
-                    Surface(
-                        onClick = onOpenSoundLibrary,
-                        shape = RoundedCornerShape(12.dp),
-                        color = ObsidianElevated,
-                        border = BorderStroke(1.dp, NeonViolet.copy(alpha = 0.4f)),
-                        modifier = Modifier.testTag("home_sound_library_button")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.LibraryMusic,
-                                contentDescription = "Open sound library",
-                                tint = CyanGlow,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "SFX Lab",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = TextPrimary
-                            )
-                        }
-                    }
+                    StudioChipBadge(
+                        text = "PRO EN",
+                        accentColor = ElectricPurple,
+                        icon = Icons.Rounded.Subtitles
+                    )
                 }
             }
 
@@ -273,7 +244,7 @@ fun HomeDashboardScreen(
             if (uiState.errorMessage != null) {
                 item {
                     GlassCard(
-                        fillColor = StudioCrimson.copy(alpha = 0.16f),
+                        fillColor = StudioCrimson.copy(alpha = 0.10f),
                         borderBrush = Brush.horizontalGradient(listOf(StudioCrimson, NeonMagenta))
                     ) {
                         Row(
@@ -290,7 +261,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = "Dismiss",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = CyanGlow,
+                                color = ElectricPurple,
                                 modifier = Modifier
                                     .clickable(onClick = onDismissError)
                                     .padding(8.dp)
@@ -300,35 +271,52 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Hero Studio Upload Card with light sky-blue studio visual art
+            // Hero Studio Upload Card — Crisp Red & White Architectural Canvas
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(24.dp))
-                        .border(1.dp, ClipGenBrushes.glassBorderGradient, RoundedCornerShape(24.dp))
+                        .border(1.2.dp, ClipGenBrushes.glassBorderGradient, RoundedCornerShape(24.dp))
                         .background(Color.White)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_sky_studio_hero_1796472318533),
-                        contentDescription = "ClipGen AI Sky Blue Studio banner",
-                        contentScale = ContentScale.Crop,
-                        alpha = 0.90f,
-                        modifier = Modifier.matchParentSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color(0xEEFFFFFF),
-                                        Color(0xD8F0F9FF),
-                                        Color(0x55E0F2FE)
-                                    )
-                                )
-                            )
-                    )
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        // Soft rose ambient glow in top-right corner
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0x28DC2626),
+                                    Color(0x12EF4444),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.92f, size.height * 0.12f),
+                                radius = size.width * 0.65f
+                            ),
+                            center = Offset(size.width * 0.92f, size.height * 0.12f),
+                            radius = size.width * 0.65f
+                        )
+                        // Subtle geometric studio rings
+                        drawCircle(
+                            color = Color(0x18DC2626),
+                            radius = size.width * 0.34f,
+                            center = Offset(size.width * 0.94f, size.height * 0.16f),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color(0x14EF4444),
+                            radius = size.width * 0.48f,
+                            center = Offset(size.width * 0.94f, size.height * 0.16f),
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                        // Subtle red accent bar on left edge
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                listOf(Color(0xFFDC2626), Color(0xFFEF4444), Color(0x44FCA5A5))
+                            ),
+                            topLeft = Offset(0f, 20.dp.toPx()),
+                            size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height * 0.42f)
+                        )
+                    }
 
                     Column(
                         modifier = Modifier
@@ -342,11 +330,11 @@ fun HomeDashboardScreen(
                         ) {
                             StudioChipBadge(
                                 text = "MP4 • MOV • WebM",
-                                accentColor = CyanGlow,
+                                accentColor = ElectricPurple,
                                 icon = Icons.Rounded.AutoAwesome
                             )
                             StudioChipBadge(
-                                text = "Auto Captions • 1080p",
+                                text = "Smart English Captions",
                                 accentColor = NeonViolet
                             )
                         }
@@ -358,7 +346,7 @@ fun HomeDashboardScreen(
                         )
 
                         Text(
-                            text = "Upload your video for instant Auto Captions (Hindi, English, Hinglish), context-aware sound effects, ducked music, and cinematic color grading.",
+                            text = "Upload your video for upgraded speech-paced English auto captions, smart grammar polishing, adaptive ducked music, and cinematic color grading.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -408,7 +396,7 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // Transparent AI Notice Banner
+            // Transparent Studio Notice Banner
             item {
                 AiFirebaseNoticeBanner(notice = aiStatusNotice)
             }
@@ -418,7 +406,7 @@ fun HomeDashboardScreen(
                 GlassCard {
                     StudioSectionHeader(
                         title = "Target Format & Caption Language",
-                        subtitle = "Pre-configure output ratio and speech language before AI analysis"
+                        subtitle = "English-first auto captions with instant Shorts/Reels formatting"
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -443,7 +431,7 @@ fun HomeDashboardScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = ElectricPurple
                                 ),
                                 modifier = Modifier.testTag("preset_${preset.name.lowercase()}")
@@ -457,12 +445,12 @@ fun HomeDashboardScreen(
                         Icon(
                             imageVector = Icons.Rounded.Translate,
                             contentDescription = null,
-                            tint = CyanGlow,
+                            tint = ElectricPurple,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Caption Language (Hindi, English, Hinglish & Global):",
+                            text = "Caption Language (English Default + Global):",
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -490,7 +478,7 @@ fun HomeDashboardScreen(
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
-                                    borderColor = Color(0x807DD3FC),
+                                    borderColor = GlassBorder,
                                     selectedBorderColor = NeonViolet
                                 )
                             )
@@ -499,23 +487,22 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // 8-Step Automated Studio Pipeline Overview
+            // 7-Step Automated Studio Pipeline Overview
             item {
                 GlassCard {
                     StudioSectionHeader(
-                        title = "8-Step Autonomous Edit Pipeline",
-                        subtitle = "Every step runs asynchronously with manual studio override"
+                        title = "7-Step Smart Edit Pipeline",
+                        subtitle = "Every step runs asynchronously with full manual studio control"
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     val steps = listOf(
                         Triple("01", "Upload", "MP4, MOV, WebM"),
-                        Triple("02", "AI Analysis", "Scenes & Emotions"),
-                        Triple("03", "Captions", "Word-by-Word"),
-                        Triple("04", "Sound FX", "Context-Aware"),
-                        Triple("05", "Music", "Speech Ducking"),
-                        Triple("06", "Color Grade", "Cinematic LUT"),
-                        Triple("07", "Timeline", "Trim, Split, Undo"),
-                        Triple("08", "Export", "9:16 • 1080p")
+                        Triple("02", "Scene Scan", "Energy & Pacing"),
+                        Triple("03", "English Subs", "Word-by-Word"),
+                        Triple("04", "Music", "Speech Ducking"),
+                        Triple("05", "Color Grade", "Cinematic LUT"),
+                        Triple("06", "Timeline", "Trim, Split, Undo"),
+                        Triple("07", "Export", "9:16 • 1080p")
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(steps) { (num, title, desc) ->
@@ -524,14 +511,14 @@ fun HomeDashboardScreen(
                                     .width(118.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(ObsidianElevated)
-                                    .border(1.dp, Color(0x807DD3FC), RoundedCornerShape(14.dp))
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
                                     .padding(11.dp)
                             ) {
                                 Text(
                                     text = "STEP $num",
                                     fontFamily = JetBrainsMonoFamily,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = CyanGlow
+                                    color = ElectricPurple
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
@@ -559,19 +546,19 @@ fun HomeDashboardScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CapabilityTile(
-                        title = "AI Sound Engine",
-                        subtitle = "${com.example.audio.SoundCatalog.soundEffects.size} SFX + ${com.example.audio.SoundCatalog.musicTracks.size} BGM",
-                        icon = Icons.Rounded.GraphicEq,
-                        accent = NeonViolet,
-                        onClick = onOpenSoundLibrary,
+                        title = "English Captions",
+                        subtitle = "Polish & word sync",
+                        icon = Icons.Rounded.Subtitles,
+                        accent = ElectricPurple,
+                        onClick = { safeLaunchPhotoPicker(true) },
                         modifier = Modifier.weight(1f)
                     )
                     CapabilityTile(
-                        title = "Auto Captions",
-                        subtitle = "Hinglish + voice sync",
-                        icon = Icons.Rounded.Subtitles,
-                        accent = CyanGlow,
-                        onClick = { safeLaunchPhotoPicker(true) },
+                        title = "Adaptive Music",
+                        subtitle = "${SoundCatalog.musicTracks.size} ducked tracks",
+                        icon = Icons.Rounded.MusicNote,
+                        accent = NeonViolet,
+                        onClick = { safeLaunchPhotoPicker(false) },
                         modifier = Modifier.weight(1f)
                     )
                     CapabilityTile(
@@ -600,7 +587,7 @@ fun HomeDashboardScreen(
             if (uiState.recentProjects.isEmpty()) {
                 item {
                     GlassCard(
-                        fillColor = GlassFill.copy(alpha = 0.55f)
+                        fillColor = GlassFill.copy(alpha = 0.85f)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -610,13 +597,13 @@ fun HomeDashboardScreen(
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(CircleShape)
-                                    .background(ElectricPurple.copy(alpha = 0.2f)),
+                                    .background(ElectricPurple.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.MovieCreation,
                                     contentDescription = null,
-                                    tint = NeonViolet
+                                    tint = ElectricPurple
                                 )
                             }
                             Spacer(modifier = Modifier.width(12.dp))
@@ -627,7 +614,7 @@ fun HomeDashboardScreen(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Upload an MP4, MOV, or WebM clip above to launch the AI editing timeline.",
+                                    text = "Upload an MP4, MOV, or WebM clip above to launch the editing timeline.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -662,8 +649,8 @@ private fun SecondaryGlassAction(
         modifier = modifier
             .height(48.dp)
             .clip(shape)
-            .background(Color(0xEEFFFFFF))
-            .border(1.dp, Color(0x997DD3FC), shape)
+            .background(Color.White)
+            .border(1.dp, GlassBorder, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -672,7 +659,7 @@ private fun SecondaryGlassAction(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = CyanGlow,
+            tint = ElectricPurple,
             modifier = Modifier.size(18.dp)
         )
         Spacer(modifier = Modifier.width(6.dp))
@@ -704,7 +691,7 @@ private fun CapabilityTile(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.18f)),
+                .background(accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -754,13 +741,13 @@ private fun RecentProjectCard(
                     .size(48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(ClipGenBrushes.subtleAccentGradient)
-                    .border(1.dp, NeonViolet.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Open project",
-                    tint = CyanGlow,
+                    tint = ElectricPurple,
                     modifier = Modifier.size(26.dp)
                 )
             }
@@ -775,7 +762,7 @@ private fun RecentProjectCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "${formatDurationShort(project.durationMs)} • ${project.aspectRatioLabel} • ${project.captionCount} captions • ${project.sfxCount} SFX",
+                    text = "${formatDurationShort(project.durationMs)} • ${project.aspectRatioLabel} • ${project.captionCount} captions",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 1,

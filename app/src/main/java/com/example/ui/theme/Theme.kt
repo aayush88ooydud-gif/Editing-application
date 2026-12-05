@@ -9,15 +9,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val ClipGenSkyLightColorScheme = lightColorScheme(
+private val ClipGenRedWhiteColorScheme = lightColorScheme(
     primary = ElectricPurple,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF0C4A6E),
+    primaryContainer = Color(0xFFFEF2F2),
+    onPrimaryContainer = Color(0xFF7F1D1D),
     secondary = NeonViolet,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFBAE6FD),
-    onSecondaryContainer = Color(0xFF082F49),
+    secondaryContainer = Color(0xFFFEE2E2),
+    onSecondaryContainer = Color(0xFF991B1B),
     tertiary = NeonMagenta,
     onTertiary = Color.White,
     background = ObsidianBlack,
@@ -41,30 +41,30 @@ private val ClipGenShapes = Shapes(
 
 object ClipGenBrushes {
     val primaryGradient = Brush.horizontalGradient(
-        colors = listOf(Color(0xFF38BDF8), Color(0xFF0EA5E9), Color(0xFF0284C7), Color(0xFF2563EB))
+        colors = listOf(Color(0xFFEF4444), Color(0xFFDC2626), Color(0xFFB91C1C))
     )
 
     val subtleAccentGradient = Brush.horizontalGradient(
         colors = listOf(
-            Color(0xFFBAE6FD).copy(alpha = 0.72f),
-            Color(0xFFE0F2FE).copy(alpha = 0.85f),
-            Color(0xFFCFFAFE).copy(alpha = 0.75f)
+            Color(0xFFFEE2E2).copy(alpha = 0.80f),
+            Color(0xFFFEF2F2).copy(alpha = 0.92f),
+            Color(0xFFFFFFFF).copy(alpha = 0.95f)
         )
     )
 
     val glassBorderGradient = Brush.linearGradient(
         colors = listOf(
-            Color(0xFF7DD3FC).copy(alpha = 0.85f),
-            Color(0xFF38BDF8).copy(alpha = 0.55f),
-            Color(0xFFBAE6FD).copy(alpha = 0.75f)
+            Color(0xFFFCA5A5).copy(alpha = 0.80f),
+            Color(0xFFFECACA).copy(alpha = 0.65f),
+            Color(0xFFFEE2E2).copy(alpha = 0.85f)
         )
     )
 
     val studioAmbientBackdrop = Brush.verticalGradient(
         colors = listOf(
-            Color(0xFFD9F0FF),
-            Color(0xFFEEF8FF),
-            Color(0xFFF7FCFF)
+            Color(0xFFFFF5F5),
+            Color(0xFFFFFFFF),
+            Color(0xFFFAFAFB)
         )
     )
 }
@@ -72,7 +72,7 @@ object ClipGenBrushes {
 @Composable
 fun ClipGenTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = ClipGenSkyLightColorScheme,
+        colorScheme = ClipGenRedWhiteColorScheme,
         typography = ClipGenTypography,
         shapes = ClipGenShapes,
         content = content

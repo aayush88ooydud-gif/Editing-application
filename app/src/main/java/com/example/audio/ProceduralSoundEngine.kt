@@ -7,8 +7,6 @@ import android.media.AudioTrack
 import com.example.model.MusicMood
 import com.example.model.MusicPlacement
 import com.example.model.MusicTrackAsset
-import com.example.model.PlacedSoundEffect
-import com.example.model.SoundEffectAsset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,10 +25,10 @@ import kotlin.math.sin
 import kotlin.math.tanh
 
 /**
- * Unified real-audio + on-device DSP sound engine and timeline audio mixer.
- * Plays bundled real studio SFX and BGM assets via AssetAudioDecoder, falls back seamlessly
- * to SfxSynthesizer/procedural stems for synthesized presets, provides real-time AudioTrack
- * previewing, and renders timeline-synchronized WAV mixes with dialogue ducking for export.
+ * Unified real-audio + on-device DSP music engine and timeline audio mixer.
+ * Plays bundled real background music assets via AssetAudioDecoder, falls back seamlessly
+ * to procedural stems for synthesized music tracks, provides real-time AudioTrack previewing,
+ * and renders timeline-synchronized WAV mixes with dialogue ducking for export.
  */
 class ProceduralSoundEngine(context: Context? = null) {
 
@@ -45,8 +43,6 @@ class ProceduralSoundEngine(context: Context? = null) {
     private var previewJob: Job? = null
     @Volatile
     private var activePreviewTrack: AudioTrack? = null
-    private val oneShotLock = Any()
-    private val activeOneShotJobs = mutableSetOf<Job>()
 
     fun stopPreview() {
         val jobToCancel: Job?
@@ -59,7 +55,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         }
         jobToCancel?.cancel()
         if (trackToStop != null) {
-            // Unblock write() off the UI thread; owning coroutine's finally block handles release()
             scope.launch {
                 try {
                     if (trackToStop.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -71,31 +66,6 @@ class ProceduralSoundEngine(context: Context? = null) {
                 }
             }
         }
-    }
-
-    fun stopAllOneShots() {
-        val jobs: List<Job>
-        synchronized(oneShotLock) {
-            jobs = activeOneShotJobs.toList()
-            activeOneShotJobs.clear()
-        }
-        jobs.forEach { it.cancel() }
-    }
-
-    fun previewSoundEffect(asset: SoundEffectAsset, volume: Float = 0.85f, onDone: () -> Unit = {}) {
-        stopPreview()
-        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            val samples = loadSfxSamples(asset.id, asset.durationMs)
-            if (!isActive) return@launch
-            playPreviewPcmSamples(samples, volume.coerceIn(0f, 1f))
-            if (isActive) {
-                withContext(Dispatchers.Main) { onDone() }
-            }
-        }
-        synchronized(previewLock) {
-            previewJob = job
-        }
-        job.start()
     }
 
     fun previewMusicTrack(track: MusicTrackAsset, durationMs: Long = 7000L, volume: Float = 0.6f, onDone: () -> Unit = {}) {
@@ -110,34 +80,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         }
         synchronized(previewLock) {
             previewJob = job
-        }
-        job.start()
-    }
-
-    /**
-     * One-shot non-blocking SFX trigger for synchronized timeline playback preview.
-     */
-    fun triggerOneShotSfx(assetId: String, durationMs: Long, gain: Float) {
-        lateinit var job: Job
-        job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-            try {
-                val samples = loadSfxSamples(assetId, durationMs)
-                if (!isActive) return@launch
-                playOneShotStream(samples, gain.coerceIn(0f, 1f))
-            } finally {
-                synchronized(oneShotLock) {
-                    activeOneShotJobs.remove(job)
-                }
-            }
-        }
-        synchronized(oneShotLock) {
-            // Keep at most 4 overlapping one-shots so AudioFlinger tracks are never exhausted
-            while (activeOneShotJobs.size >= 4) {
-                val oldest = activeOneShotJobs.firstOrNull() ?: break
-                activeOneShotJobs.remove(oldest)
-                oldest.cancel()
-            }
-            activeOneShotJobs.add(job)
         }
         job.start()
     }
@@ -228,46 +170,14 @@ class ProceduralSoundEngine(context: Context? = null) {
         }
     }
 
-    private suspend fun playOneShotStream(samples: FloatArray, gain: Float) {
-        val pcm = floatToPcm16(samples, gain)
-        val track = createStreamingTrack(AudioAttributes.CONTENT_TYPE_SONIFICATION) ?: return
-        try {
-            track.play()
-            var offset = 0
-            val chunkSize = 2048
-            while (offset < pcm.size && kotlinx.coroutines.currentCoroutineContext().isActive) {
-                val len = minOf(chunkSize, pcm.size - offset)
-                val written = track.write(pcm, offset, len)
-                if (written <= 0) break
-                offset += written
-            }
-        } catch (_: Exception) {
-        } finally {
-            try {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                }
-                track.flush()
-                track.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                track.release()
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     /**
-     * Renders the complete edited SFX + adaptive ducked Background Music timeline into a 16-bit WAV file
+     * Renders the adaptive ducked Background Music timeline into a 16-bit WAV file
      * for Media3 Transformer multi-track audio composition export.
      */
     suspend fun renderTimelineAudioMixWav(
         outputFile: File,
         totalDurationMs: Long,
-        placedSfx: List<PlacedSoundEffect>,
         musicPlacement: MusicPlacement,
-        sfxMasterVolume: Float,
         musicMasterVolume: Float,
         speechActivity: List<Boolean>,
         sourceDurationMs: Long
@@ -276,7 +186,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         val totalSamples = ((safeDurationMs * SAMPLE_RATE) / 1000L).toInt()
         val mixBuffer = FloatArray(totalSamples)
 
-        // 1. Background music layer with dialogue ducking, dramatic swells, and smooth fades
         val musicAsset = SoundCatalog.findMusicById(musicPlacement.trackId)
         if (musicAsset != null && musicMasterVolume > 0.01f && musicPlacement.volume > 0.01f) {
             val bgmRaw = loadMusicSamples(musicAsset, safeDurationMs, seamlessLoop = false)
@@ -299,10 +208,8 @@ class ProceduralSoundEngine(context: Context? = null) {
                 } else {
                     1f
                 }
-                // Smooth envelope follower (~80ms attack/release) to prevent abrupt volume steps
                 smoothDuck += (targetDuck - smoothDuck) * 0.0008f
 
-                // Subtle dramatic swell boost around key moments
                 val swellBoost = if (musicPlacement.swellTimestampsMs.any { abs(it - timeMs) < 900L }) 1.22f else 1.0f
 
                 val fadeIn = if (i < fadeInSamples) i.toFloat() / fadeInSamples else 1f
@@ -314,49 +221,9 @@ class ProceduralSoundEngine(context: Context? = null) {
             }
         }
 
-        // 2. Context-aware SFX layer with smooth fades and dialogue-aware gain
-        if (sfxMasterVolume > 0.01f) {
-            for (sfx in placedSfx) {
-                if (!isActive) break
-                val startSample = ((sfx.timestampMs * SAMPLE_RATE) / 1000L).toInt()
-                if (startSample >= totalSamples) continue
-                val sfxSamples = loadSfxSamples(sfx.assetId, sfx.durationMs)
-                val fadeInSamples = ((sfx.fadeInMs * SAMPLE_RATE) / 1000L).toInt().coerceAtLeast(1)
-                val fadeOutSamples = ((sfx.fadeOutMs * SAMPLE_RATE) / 1000L).toInt().coerceAtLeast(1)
-                val dialogueFactor = if (sfx.duckedForDialogue) 0.58f else 1.0f
-                val gain = (sfx.volume * sfxMasterVolume * dialogueFactor).coerceIn(0f, 1.15f)
-
-                for (j in sfxSamples.indices) {
-                    val dst = startSample + j
-                    if (dst < 0 || dst >= totalSamples) continue
-                    val fIn = if (j < fadeInSamples) j.toFloat() / fadeInSamples else 1f
-                    val fOut = if (j > sfxSamples.size - fadeOutSamples) {
-                        (sfxSamples.size - j).coerceAtLeast(0).toFloat() / fadeOutSamples
-                    } else 1f
-                    mixBuffer[dst] += sfxSamples[j] * gain * fIn * fOut
-                }
-            }
-        }
-
-        // 3. Soft limiter & write standard RIFF WAV file
         val pcm16 = floatToPcm16(mixBuffer, 1.0f)
         writeWavFile(outputFile, pcm16, SAMPLE_RATE)
         outputFile
-    }
-
-    fun loadSfxSamples(assetId: String, durationMs: Long): FloatArray {
-        val asset = SoundCatalog.findSfxById(assetId)
-        val path = asset?.assetPath
-        if (!path.isNullOrBlank() && assetDecoder != null) {
-            val decoded = assetDecoder.decodeAssetToMonoFloat(
-                assetPath = path,
-                maxDurationMs = maxOf(durationMs, 6_000L)
-            )
-            if (decoded != null && decoded.isNotEmpty()) {
-                return decoded
-            }
-        }
-        return synthesizeSfxSamples(assetId, durationMs)
     }
 
     fun loadMusicSamples(
@@ -391,9 +258,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         return synthesizeMusicLoop(track.mood, durationMs, seamlessLoop)
     }
 
-    fun synthesizeSfxSamples(assetId: String, durationMs: Long): FloatArray =
-        SfxSynthesizer.synthesize(assetId, durationMs, SAMPLE_RATE)
-
     fun synthesizeMusicLoop(mood: MusicMood, durationMs: Long, seamlessLoop: Boolean = false): FloatArray {
         val bpm = when (mood) {
             MusicMood.UPBEAT_REELS -> 122.0
@@ -411,7 +275,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         }
         val beatDuration = 60.0 / bpm
         val effectiveDurationMs = if (seamlessLoop) {
-            // Exact 4-bar cycle (16 beats) for seamless zero-pop looping
             (beatDuration * 16.0 * 1000.0).toLong().coerceIn(4000L, 16000L)
         } else {
             durationMs.coerceIn(500L, 180_000L)
@@ -419,7 +282,6 @@ class ProceduralSoundEngine(context: Context? = null) {
         val count = ((effectiveDurationMs * SAMPLE_RATE) / 1000L).toInt()
         val out = FloatArray(count)
 
-        // Chord root frequencies (4-bar loop)
         val progression = when (mood) {
             MusicMood.UPBEAT_REELS -> doubleArrayOf(220.0, 174.61, 261.63, 196.0)
             MusicMood.CINEMATIC_EPIC -> doubleArrayOf(146.83, 116.54, 174.61, 130.81)
@@ -449,7 +311,6 @@ class ProceduralSoundEngine(context: Context? = null) {
             val barIdx = (beatNum / 4) % progression.size
             val root = progression[barIdx]
 
-            // Warm harmonic pad (or spooky detuned drone for horror)
             val pad = if (mood == MusicMood.HORROR_AMBIENCE) {
                 (sin(TWO_PI * root * t) * 0.45 +
                     sin(TWO_PI * root * 1.045 * t) * 0.35 +
@@ -460,7 +321,6 @@ class ProceduralSoundEngine(context: Context? = null) {
                     sin(TWO_PI * root * 1.4983 * t) * 0.22) * (0.72 + 0.28 * cos(TWO_PI * 0.25 * t))
             }
 
-            // Rhythmic bass / pulse
             val pulseDecay = when (mood) {
                 MusicMood.EMOTIONAL_PIANO, MusicMood.LOFI_CHILL, MusicMood.ACOUSTIC_WARM -> 3.2
                 MusicMood.COMEDY_QUIRKY -> 11.5
@@ -475,7 +335,6 @@ class ProceduralSoundEngine(context: Context? = null) {
                 else -> 0.36
             }
 
-            // Melodic arpeggio / top line
             val arpNote = when (beatNum % 4) {
                 0 -> root * 2.0
                 1 -> root * 2.0 * thirdRatio
@@ -496,7 +355,6 @@ class ProceduralSoundEngine(context: Context? = null) {
                 else -> 0.18
             }
 
-            // Kick / 808 transient for energetic moods
             val kick = when (mood) {
                 MusicMood.UPBEAT_REELS, MusicMood.GAMING_HYPE, MusicMood.CINEMATIC_EPIC,
                 MusicMood.TRAP_PHONK, MusicMood.TROPICAL_VLOG, MusicMood.TECH_FUTURE -> {
@@ -552,13 +410,13 @@ class ProceduralSoundEngine(context: Context? = null) {
             writeIntLE(36 + dataSize)
             writeString("WAVE")
             writeString("fmt ")
-            writeIntLE(16) // PCM chunk size
-            writeShortLE(1) // PCM audio format
-            writeShortLE(1) // Mono
+            writeIntLE(16)
+            writeShortLE(1)
+            writeShortLE(1)
             writeIntLE(sampleRate)
             writeIntLE(byteRate)
-            writeShortLE(2) // Block align
-            writeShortLE(16) // Bits per sample
+            writeShortLE(2)
+            writeShortLE(16)
             writeString("data")
             writeIntLE(dataSize)
 

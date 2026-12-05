@@ -94,69 +94,31 @@ enum class CaptionPosition(val label: String) {
 }
 
 data class CaptionStyle(
-    val presetName: String = "Viral Neon",
+    val presetName: String = "Red Studio Pop",
     val font: CaptionFontOption = CaptionFontOption.MONTSERRAT,
     val textColorArgb: Long = 0xFFFFFFFF,
-    val highlightColorArgb: Long = 0xFF22D3EE,
-    val backgroundColorArgb: Long = 0xB3090A14,
+    val highlightColorArgb: Long = 0xFFEF4444,
+    val backgroundColorArgb: Long = 0xDC121218,
     val fontSizeSp: Float = 22f,
     val position: CaptionPosition = CaptionPosition.BOTTOM,
-    val animation: CaptionAnimation = CaptionAnimation.KARAOKE_GLOW,
+    val animation: CaptionAnimation = CaptionAnimation.POP,
     val uppercase: Boolean = false,
     val showBackgroundPill: Boolean = true
 )
 
-enum class SoundCategory(val displayName: String, val accentHex: Long) {
-    FUNNY("Funny & Meme", 0xFFF59E0B),
-    SUSPENSE("Suspense", 0xFF8B5CF6),
-    SCARY_TENSION("Scary & Tension", 0xFFEF4444),
-    SAD_EMOTIONAL("Sad & Emotional", 0xFF0284C7),
-    ACTION_GAMING("Action & Gaming", 0xFF10B981),
-    TRANSITIONS("Transitions", 0xFFEC4899),
-    SOCIAL_UI("Alerts & Social", 0xFF0EA5E9)
-}
-
-data class SoundEffectAsset(
-    val id: String,
-    val name: String,
-    val category: SoundCategory,
-    val moodTag: String,
-    val durationMs: Long,
-    val description: String,
-    val licenseLabel: String = "Original Synthesized • Royalty-Free",
-    val assetPath: String? = null,
-    val situationTags: List<String> = emptyList()
-) {
-    val isRealAudio: Boolean get() = !assetPath.isNullOrBlank()
-}
-
-data class PlacedSoundEffect(
-    val id: String = UUID.randomUUID().toString(),
-    val assetId: String,
-    val assetName: String,
-    val category: SoundCategory,
-    val timestampMs: Long,
-    val durationMs: Long,
-    val volume: Float = 0.72f,
-    val fadeInMs: Long = 45L,
-    val fadeOutMs: Long = 120L,
-    val duckedForDialogue: Boolean = false,
-    val placementReason: String = ""
-)
-
 enum class MusicMood(val label: String, val accentHex: Long) {
-    UPBEAT_REELS("Upbeat Reels", 0xFF0284C7),
-    CINEMATIC_EPIC("Cinematic Epic", 0xFF7C3AED),
-    EMOTIONAL_PIANO("Emotional Piano", 0xFF2563EB),
-    DARK_SUSPENSE("Dark Suspense", 0xFFE11D48),
-    LOFI_CHILL("Midnight Lo-Fi", 0xFF6366F1),
+    UPBEAT_REELS("Upbeat Reels", 0xFFDC2626),
+    CINEMATIC_EPIC("Cinematic Epic", 0xFF991B1B),
+    EMOTIONAL_PIANO("Emotional Piano", 0xFFE11D48),
+    DARK_SUSPENSE("Dark Suspense", 0xFFB91C1C),
+    LOFI_CHILL("Midnight Lo-Fi", 0xFF7F1D1D),
     GAMING_HYPE("Gaming Hype", 0xFF059669),
     COMEDY_QUIRKY("Comedy Quirky", 0xFFD97706),
     TRAP_PHONK("808 Drift Beat", 0xFF9333EA),
-    TROPICAL_VLOG("Sunny Vlog", 0xFF0EA5E9),
-    ACOUSTIC_WARM("Warm Acoustic", 0xFFEA580C),
-    TECH_FUTURE("Future Tech", 0xFF0891B2),
-    HORROR_AMBIENCE("Horror Tension", 0xFFDC2626)
+    TROPICAL_VLOG("Sunny Vlog", 0xFFEA580C),
+    ACOUSTIC_WARM("Warm Acoustic", 0xFFD97706),
+    TECH_FUTURE("Future Tech", 0xFFDC2626),
+    HORROR_AMBIENCE("Horror Tension", 0xFF991B1B)
 }
 
 data class MusicTrackAsset(
@@ -274,21 +236,19 @@ enum class AppScreen {
     HOME,
     ANALYZING,
     STUDIO,
-    EXPORT,
-    SOUND_LIBRARY
+    EXPORT
 }
 
 enum class EditorToolTab(val label: String) {
     AI_INSIGHTS("AI Plan"),
     CAPTIONS("Captions"),
-    SOUND_FX("Sound FX"),
     MUSIC_MIX("Music"),
     COLOR("Color")
 }
 
 data class AnalysisProgress(
     val stepIndex: Int,
-    val totalSteps: Int = 6,
+    val totalSteps: Int = 5,
     val stepTitle: String,
     val detail: String,
     val fraction: Float
@@ -300,7 +260,6 @@ data class AiEditPlan(
     val summary: String,
     val scenes: List<SceneSegment>,
     val captions: List<CaptionSegment>,
-    val placedSfx: List<PlacedSoundEffect>,
     val musicPlacement: MusicPlacement,
     val recommendedColorGrade: ColorGradeSettings,
     val isPlaceholderAi: Boolean,
@@ -311,11 +270,9 @@ data class EditorSnapshot(
     val clips: List<ClipSegment>,
     val captions: List<CaptionSegment>,
     val captionStyle: CaptionStyle,
-    val placedSfx: List<PlacedSoundEffect>,
     val musicPlacement: MusicPlacement,
     val colorGrade: ColorGradeSettings,
     val dialogueVolume: Float = 1.0f,
-    val sfxMasterVolume: Float = 0.85f,
     val musicMasterVolume: Float = 0.55f,
     val aspectRatio: AspectRatioPreset = AspectRatioPreset.VERTICAL_9_16
 )
@@ -327,6 +284,5 @@ data class RecentProjectRecord(
     val durationMs: Long,
     val aspectRatioLabel: String,
     val captionCount: Int,
-    val sfxCount: Int,
     val updatedAtEpochMs: Long
 )

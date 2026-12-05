@@ -29,7 +29,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Compare
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Forward5
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
@@ -60,19 +59,18 @@ import com.example.model.ColorGradePreset
 import com.example.model.ColorGradeSettings
 import com.example.model.EditorToolTab
 import com.example.model.MusicTrackAsset
-import com.example.model.SoundEffectAsset
 import com.example.ui.components.AiFirebaseNoticeBanner
 import com.example.ui.components.AiInsightsPanel
 import com.example.ui.components.CaptionsEditorPanel
 import com.example.ui.components.ColorGradeEditorPanel
 import com.example.ui.components.MultiTrackTimelinePanel
 import com.example.ui.components.MusicAndMixPanel
-import com.example.ui.components.SoundFxEditorPanel
 import com.example.ui.components.TimecodeBadge
 import com.example.ui.components.VideoPreviewStage
 import com.example.ui.theme.ClipGenBrushes
 import com.example.ui.theme.CyanGlow
 import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassFill
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.ObsidianElevated
@@ -112,21 +110,14 @@ fun EditorStudioScreen(
     onUpdateCaption: (String, String, Long, Long, Set<String>) -> Unit,
     onAddCaption: (String, String?) -> Unit,
     onAutoPunctuateCaptions: () -> Unit,
+    onSplitLongCaptions: () -> Unit,
     onDeleteCaption: (String) -> Unit,
-    onPreviewSfx: (SoundEffectAsset) -> Unit,
     onPreviewMusic: (MusicTrackAsset) -> Unit,
     onStopPreview: () -> Unit,
-    onOpenSoundLibrary: () -> Unit,
-    onAutoRegenerateSfx: () -> Unit,
-    onReplaceSfx: (String, SoundEffectAsset) -> Unit,
-    onMoveSfx: (String, Long) -> Unit,
-    onVolumeSfx: (String, Float) -> Unit,
-    onRemoveSfx: (String) -> Unit,
     onSelectMusicTrack: (String?) -> Unit,
     onAutoDuckingChange: (Boolean) -> Unit,
     onDuckingStrengthChange: (Float) -> Unit,
     onDialogueVolumeChange: (Float) -> Unit,
-    onSfxMasterChange: (Float) -> Unit,
     onMusicMasterChange: (Float) -> Unit,
     onSelectColorPreset: (ColorGradePreset) -> Unit,
     onUpdateColorGrade: ((ColorGradeSettings) -> ColorGradeSettings) -> Unit,
@@ -237,8 +228,7 @@ fun EditorStudioScreen(
             }
         }
 
-        // Pinned Studio Deck: Preview + Transport (isolated high-frequency playhead scope!)
-        // Keeps the TextureView steady and visible while scrolling tool controls below.
+        // Pinned Studio Deck: Preview + Transport
         PinnedPreviewDeck(
             uiState = uiState,
             playheadMsFlow = playheadMsFlow,
@@ -256,7 +246,7 @@ fun EditorStudioScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Scrollable Timeline + Active Tool Inspector Panel (never recomposes on 30fps playback ticks!)
+        // Scrollable Timeline + Active Tool Inspector Panel
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -274,14 +264,12 @@ fun EditorStudioScreen(
                 }
             }
 
-            // Multi-Track Interactive Timeline (reads playhead in its own scope)
             item(key = "timeline") {
                 val playheadMs by playheadMsFlow.collectAsStateWithLifecycle()
                 MultiTrackTimelinePanel(
                     metadata = metadata,
                     clips = uiState.editor.clips,
                     captions = uiState.editor.captions,
-                    placedSfx = uiState.editor.placedSfx,
                     musicPlacement = uiState.editor.musicPlacement,
                     playheadMs = playheadMs,
                     onSeekMs = { ms -> onSeekMs(ms, true) },
@@ -291,7 +279,6 @@ fun EditorStudioScreen(
                 )
             }
 
-            // Active Tool Inspector Panel (0 recompositions during playback -> smooth sliders & taps!)
             item(key = "tool_panel_${uiState.activeToolTab.name}") {
                 when (uiState.activeToolTab) {
                     EditorToolTab.AI_INSIGHTS -> AiInsightsPanel(
@@ -307,21 +294,8 @@ fun EditorStudioScreen(
                         onUpdateCaption = onUpdateCaption,
                         onAddCaption = onAddCaption,
                         onAutoPunctuateAll = onAutoPunctuateCaptions,
+                        onSplitLongCaptions = onSplitLongCaptions,
                         onDeleteCaption = onDeleteCaption,
-                        onSeekToMs = { ms -> onSeekMs(ms, true) }
-                    )
-
-                    EditorToolTab.SOUND_FX -> SoundFxEditorPanel(
-                        uiState = uiState,
-                        getCurrentPlayheadMs = { playheadMsFlow.value },
-                        onPreviewSfx = onPreviewSfx,
-                        onStopPreview = onStopPreview,
-                        onOpenFullLibrary = onOpenSoundLibrary,
-                        onAutoRegenerateSfx = onAutoRegenerateSfx,
-                        onReplaceSfx = onReplaceSfx,
-                        onMoveSfx = onMoveSfx,
-                        onVolumeSfx = onVolumeSfx,
-                        onRemoveSfx = onRemoveSfx,
                         onSeekToMs = { ms -> onSeekMs(ms, true) }
                     )
 
@@ -333,7 +307,6 @@ fun EditorStudioScreen(
                         onAutoDuckingChange = onAutoDuckingChange,
                         onDuckingStrengthChange = onDuckingStrengthChange,
                         onDialogueVolumeChange = onDialogueVolumeChange,
-                        onSfxMasterChange = onSfxMasterChange,
                         onMusicMasterChange = onMusicMasterChange
                     )
 
@@ -350,13 +323,13 @@ fun EditorStudioScreen(
             item { Spacer(modifier = Modifier.height(8.dp)) }
         }
 
-        // Bottom Sky Blue Daylight Glass Tool Dock
+        // Bottom Red & White Studio Tool Dock
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 760.dp)
                 .background(GlassFill)
-                .border(1.dp, Color(0x807DD3FC))
+                .border(1.dp, GlassBorder)
                 .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -365,7 +338,6 @@ fun EditorStudioScreen(
                 val icon: ImageVector = when (tab) {
                     EditorToolTab.AI_INSIGHTS -> Icons.Rounded.AutoAwesome
                     EditorToolTab.CAPTIONS -> Icons.Rounded.Subtitles
-                    EditorToolTab.SOUND_FX -> Icons.Rounded.GraphicEq
                     EditorToolTab.MUSIC_MIX -> Icons.Rounded.MusicNote
                     EditorToolTab.COLOR -> Icons.Rounded.Palette
                 }
@@ -442,7 +414,6 @@ private fun PinnedPreviewDeck(
             stageHeight = 216.dp
         )
 
-        // Playback Transport & Aspect Ratio Switcher
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

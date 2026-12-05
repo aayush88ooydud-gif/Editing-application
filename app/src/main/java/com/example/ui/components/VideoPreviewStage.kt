@@ -67,7 +67,9 @@ import com.example.model.CaptionPosition
 import com.example.model.CaptionSegment
 import com.example.model.CaptionStyle
 import com.example.model.ColorGradeSettings
+import androidx.compose.ui.graphics.luminance
 import com.example.ui.theme.CyanGlow
+import com.example.ui.theme.ElectricPurple
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioCrimson
@@ -445,6 +447,8 @@ private fun AnimatedCaptionOverlay(
         words.take(count)
     } else words
 
+    val isDarkText = Color(style.textColorArgb).luminance() < 0.42f
+
     Box(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 14.dp),
         contentAlignment = alignment
@@ -453,6 +457,13 @@ private fun AnimatedCaptionOverlay(
             Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(style.backgroundColorArgb))
+                .then(
+                    if (isDarkText) {
+                        Modifier.border(1.5.dp, ElectricPurple.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                    } else {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    }
+                )
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         } else {
             Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
@@ -469,7 +480,7 @@ private fun AnimatedCaptionOverlay(
                 val isCurrentWord = playheadMs in word.startMs..word.endMs
                 val scale by animateFloatAsState(
                     targetValue = when {
-                        isCurrentWord && (style.animation == CaptionAnimation.POP || style.animation == CaptionAnimation.BOUNCE) -> 1.18f
+                        isCurrentWord && (style.animation == CaptionAnimation.POP || style.animation == CaptionAnimation.BOUNCE) -> 1.16f
                         isCurrentWord && style.animation == CaptionAnimation.KARAOKE_GLOW -> 1.09f
                         else -> 1.0f
                     },
@@ -481,6 +492,17 @@ private fun AnimatedCaptionOverlay(
                     else -> Color(style.textColorArgb)
                 }
                 val displayText = if (style.uppercase) word.text.uppercase() else word.text
+                val textStyle = if (isDarkText) {
+                    MaterialTheme.typography.bodyLarge
+                } else {
+                    MaterialTheme.typography.bodyLarge.copy(
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = Offset(0f, 2f),
+                            blurRadius = 6f
+                        )
+                    )
+                }
 
                 Text(
                     text = displayText,
@@ -488,13 +510,7 @@ private fun AnimatedCaptionOverlay(
                     fontWeight = FontWeight.Bold,
                     fontSize = (style.fontSizeSp * 0.72f).coerceIn(12f, 22f).sp,
                     color = wordColor,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.85f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 6f
-                        )
-                    ),
+                    style = textStyle,
                     modifier = Modifier.scale(scale)
                 )
             }

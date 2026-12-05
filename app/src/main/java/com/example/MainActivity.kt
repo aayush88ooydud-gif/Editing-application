@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,11 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppScreen
+import com.example.model.EditorToolTab
 import com.example.ui.screens.EditorStudioScreen
 import com.example.ui.screens.ExportScreen
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.ProcessingPipelineScreen
-import com.example.ui.screens.SoundLibraryScreen
 import com.example.ui.theme.ClipGenTheme
 import com.example.ui.theme.ObsidianBlack
 import com.example.viewmodel.ClipGenViewModel
@@ -60,11 +59,10 @@ private fun ClipGenApp(
                 aiStatusNotice = viewModel.aiStatusNotice,
                 onVideoSelected = { uri -> viewModel.importAndAnalyzeVideo(uri) },
                 onAutoCaptionVideoSelected = { uri ->
-                    viewModel.importAndAnalyzeVideo(uri, com.example.model.EditorToolTab.CAPTIONS)
+                    viewModel.importAndAnalyzeVideo(uri, EditorToolTab.CAPTIONS)
                 },
                 onLanguageSelected = viewModel::setPreferredLanguage,
                 onPlatformPresetSelected = viewModel::selectPresetAndImportHint,
-                onOpenSoundLibrary = viewModel::openSoundLibrary,
                 onDeleteRecent = viewModel::deleteRecentProject,
                 onDismissError = viewModel::clearError,
                 onReportError = viewModel::reportError,
@@ -86,50 +84,43 @@ private fun ClipGenApp(
                 playheadMsFlow = viewModel.playheadMs,
                 seekCommandFlow = viewModel.seekCommand,
                 aiStatusNotice = viewModel.aiStatusNotice,
-                    onBack = viewModel::navigateBack,
-                    onUndo = viewModel::undo,
-                    onRedo = viewModel::redo,
-                    onOpenExport = viewModel::openExportScreen,
-                    onDismissAiNotice = viewModel::dismissAiNotice,
-                    onTogglePlay = viewModel::togglePlayPause,
-                    onSetPlaying = viewModel::setPlaying,
-                    onPlaybackEnded = viewModel::onPlaybackEnded,
-                    onPauseForLifecycle = viewModel::pauseForLifecycle,
-                    onSeekMs = viewModel::updatePlayhead,
-                    onToggleBeforeAfter = viewModel::toggleBeforeAfterColor,
-                    onAspectRatioChange = viewModel::setAspectRatio,
-                    onSplitClip = viewModel::splitClipAtPlayhead,
-                    onTrimClip = viewModel::trimClip,
-                    onDeleteClip = viewModel::deleteClip,
-                    onSelectToolTab = viewModel::setActiveToolTab,
-                    onLanguageChange = viewModel::regenerateCaptionsForLanguage,
-                    onApplyCaptionPreset = viewModel::applyCaptionPreset,
-                    onUpdateCaptionStyle = viewModel::updateCaptionStyle,
-                    onUpdateCaption = viewModel::updateCaptionSegment,
-                    onAddCaption = { text, source -> viewModel.addCaptionAtPlayhead(text, source) },
-                    onAutoPunctuateCaptions = viewModel::autoPunctuateAllCaptions,
-                    onDeleteCaption = viewModel::deleteCaption,
-                    onPreviewSfx = viewModel::previewSoundEffect,
-                    onPreviewMusic = viewModel::previewMusicTrack,
-                    onStopPreview = viewModel::stopSoundPreview,
-                    onOpenSoundLibrary = viewModel::openSoundLibrary,
-                    onAutoRegenerateSfx = viewModel::autoRegenerateSfx,
-                    onReplaceSfx = viewModel::replacePlacedSfx,
-                    onMoveSfx = viewModel::repositionPlacedSfx,
-                    onVolumeSfx = viewModel::updatePlacedSfxVolume,
-                    onRemoveSfx = viewModel::removePlacedSfx,
-                    onSelectMusicTrack = viewModel::selectMusicTrack,
-                    onAutoDuckingChange = viewModel::setAutoDucking,
-                    onDuckingStrengthChange = viewModel::setDuckingStrength,
-                    onDialogueVolumeChange = viewModel::setDialogueVolume,
-                    onSfxMasterChange = viewModel::setSfxMasterVolume,
-                    onMusicMasterChange = viewModel::setMusicMasterVolume,
-                    onSelectColorPreset = viewModel::selectColorPreset,
-                    onUpdateColorGrade = viewModel::updateColorGrade,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                )
+                onBack = viewModel::navigateBack,
+                onUndo = viewModel::undo,
+                onRedo = viewModel::redo,
+                onOpenExport = viewModel::openExportScreen,
+                onDismissAiNotice = viewModel::dismissAiNotice,
+                onTogglePlay = viewModel::togglePlayPause,
+                onSetPlaying = viewModel::setPlaying,
+                onPlaybackEnded = viewModel::onPlaybackEnded,
+                onPauseForLifecycle = viewModel::pauseForLifecycle,
+                onSeekMs = viewModel::updatePlayhead,
+                onToggleBeforeAfter = viewModel::toggleBeforeAfterColor,
+                onAspectRatioChange = viewModel::setAspectRatio,
+                onSplitClip = viewModel::splitClipAtPlayhead,
+                onTrimClip = viewModel::trimClip,
+                onDeleteClip = viewModel::deleteClip,
+                onSelectToolTab = viewModel::setActiveToolTab,
+                onLanguageChange = viewModel::regenerateCaptionsForLanguage,
+                onApplyCaptionPreset = viewModel::applyCaptionPreset,
+                onUpdateCaptionStyle = viewModel::updateCaptionStyle,
+                onUpdateCaption = viewModel::updateCaptionSegment,
+                onAddCaption = { text, source -> viewModel.addCaptionAtPlayhead(text, source) },
+                onAutoPunctuateCaptions = viewModel::autoPunctuateAllCaptions,
+                onSplitLongCaptions = viewModel::splitLongCaptions,
+                onDeleteCaption = viewModel::deleteCaption,
+                onPreviewMusic = viewModel::previewMusicTrack,
+                onStopPreview = viewModel::stopSoundPreview,
+                onSelectMusicTrack = viewModel::selectMusicTrack,
+                onAutoDuckingChange = viewModel::setAutoDucking,
+                onDuckingStrengthChange = viewModel::setDuckingStrength,
+                onDialogueVolumeChange = viewModel::setDialogueVolume,
+                onMusicMasterChange = viewModel::setMusicMasterVolume,
+                onSelectColorPreset = viewModel::selectColorPreset,
+                onUpdateColorGrade = viewModel::updateColorGrade,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
 
             AppScreen.EXPORT -> ExportScreen(
                 uiState = uiState,
@@ -138,21 +129,6 @@ private fun ClipGenApp(
                 onUpdateConfig = viewModel::updateExportConfig,
                 onStartExport = viewModel::startVideoExport,
                 onCancelExport = viewModel::cancelVideoExport,
-                onBack = viewModel::navigateBack,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            )
-
-            AppScreen.SOUND_LIBRARY -> SoundLibraryScreen(
-                previewingSoundId = uiState.previewingSoundId,
-                hasActiveVideo = uiState.videoMetadata != null,
-                selectedMusicTrackId = uiState.editor.musicPlacement.trackId,
-                onPreviewSfx = viewModel::previewSoundEffect,
-                onPreviewMusic = viewModel::previewMusicTrack,
-                onStopPreview = viewModel::stopSoundPreview,
-                onAddSfxToTimeline = viewModel::addSfxAtPlayhead,
-                onSelectMusicForTimeline = { track -> viewModel.selectMusicTrack(track.id) },
                 onBack = viewModel::navigateBack,
                 modifier = Modifier
                     .fillMaxSize()
